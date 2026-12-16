@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+saved_numbers.txt
+saved_items.txt
+confirm_nmber.txt
+uid_pass_cookie.txt
+proxies.txt
+output/
+core/
+*.log

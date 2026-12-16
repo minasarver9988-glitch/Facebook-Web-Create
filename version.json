@@ -1,0 +1,13 @@
+{
+  "version": "1.0.0",
+  "files": [
+    "main.py",
+    "fb_create_engine.py",
+    "sky_weather_engine.py",
+    "updater.py",
+    "requirements.txt",
+    "START.bat",
+    "INSTALL_CLIENT.bat",
+    "version.json"
+  ]
+}
