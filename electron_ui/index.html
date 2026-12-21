@@ -151,7 +151,7 @@
   }
   .stats-row {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(6, 1fr);
     gap: 6px;
     font-family: Consolas, monospace;
     font-size: 11px;
@@ -264,6 +264,7 @@
       <div class="stat-3d"><span>Stock</span><b id="stStock" style="color:#38BDF8">0</b></div>
       <div class="stat-3d"><span>Total</span><b id="stTotal" style="color:#4FD1C5">0</b></div>
       <div class="stat-3d"><span>OTP SEND</span><b id="stOtp" style="color:#4ADE80">0</b></div>
+      <div class="stat-3d"><span>OTP RECEIVED</span><b id="stOtpRec" style="color:#A855F7">0</b></div>
       <div class="stat-3d"><span>Blocked</span><b id="stBlk" style="color:#F87171">0</b></div>
       <div class="stat-3d"><span>Err</span><b id="stErr" style="color:#FACC15">0</b></div>
     </div>
@@ -369,7 +370,7 @@
   document.getElementById('clearNumBtn').onclick = () => { numBox.value = ''; updateCount(); };
   window.qbrainAPI.loadSavedNumbers().then(txt => { if (txt) { numBox.value = txt; updateCount(false); } });
 
-  let total = 0, otp = 0, blk = 0, err = 0;
+  let total = 0, otp = 0, otpRec = 0, blk = 0, err = 0;
   function logLine(text, level = 'INFO') {
     const body = document.getElementById('resBody');
     if (!body) return;
@@ -397,7 +398,10 @@
       </div>`;
       document.body.appendChild(pop);
     }
-    else if (ev.type === 'progress') {
+    else if (ev.type === 'otp_received') {
+      otpRec++;
+      document.getElementById('stOtpRec').textContent = otpRec;
+    } else if (ev.type === 'progress') {
       const pid = 'prog-' + String(ev.number).replace(/\W+/g, '');
       let tr = document.getElementById(pid);
       if (!tr) {
@@ -405,7 +409,8 @@
         tr.id = pid;
         document.getElementById('resBody').prepend(tr);
       }
-      tr.innerHTML = `<td>${ev.number}</td><td class="st-warn">RESENDING</td><td>${ev.detail}</td>`;
+      const det = String(ev.detail || '').replace(/Resend/i, 'OTP SEND');
+      tr.innerHTML = `<td>${ev.number}</td><td class="st-warn">OTP SEND</td><td>${det}</td>`;
     } else if (ev.type === 'result') {
       const pid = 'prog-' + String(ev.number).replace(/\W+/g, '');
       const oldTr = document.getElementById(pid);

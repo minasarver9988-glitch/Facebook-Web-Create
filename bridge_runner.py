@@ -180,6 +180,7 @@ def main() -> None:
                             m = re.search(r"\b(\d{5,8})\b", msg_txt)
                             if m:
                                 otp_code = m.group(1)
+                                emit({"type": "otp_received", "number": target_num, "otp": otp_code})
                                 emit({"type": "log", "level": "INFO", "text": f"[D{idx+1}] OTP Received ({target_num}): {otp_code}"})
                                 if auto_confirm_otp:
                                     return otp_code
