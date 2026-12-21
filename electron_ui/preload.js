@@ -5,7 +5,7 @@ contextBridge.exposeInMainWorld("qbrainAPI", {
   stopAutomation: () => ipcRenderer.send("stop-automation"),
   onEvent: (cb) => ipcRenderer.on("engine-event", (_ev, data) => cb(data)),
   loadSavedNumbers: () => ipcRenderer.invoke("load-saved-numbers"),
-  isAdminRepo: () => ipcRenderer.invoke("is-admin-repo"),
+  hasGit: () => ipcRenderer.invoke("has-git"),
   saveNumbers: (txt) => ipcRenderer.send("save-numbers", txt),
   importTxtFile: () => ipcRenderer.invoke("import-txt-file"),
   checkUpdateNow: () => ipcRenderer.send("check-update-now"),

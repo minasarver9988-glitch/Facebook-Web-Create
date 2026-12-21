@@ -103,10 +103,6 @@ app.on("window-all-closed", () => {
   app.quit();
 });
 
-ipcMain.handle("is-admin-repo", async () => {
-  return fs.existsSync(path.join(__dirname, "..", ".git"));
-});
-
 ipcMain.handle("load-saved-numbers", async () => {
   const numFile = path.join(__dirname, "..", "saved_numbers.txt");
   try {
@@ -115,6 +111,10 @@ ipcMain.handle("load-saved-numbers", async () => {
     }
   } catch {}
   return "";
+});
+
+ipcMain.handle("has-git", async () => {
+  return fs.existsSync(path.join(__dirname, "..", ".git"));
 });
 
 ipcMain.on("save-numbers", (_ev, txt) => {

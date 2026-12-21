@@ -209,7 +209,6 @@ def main() -> None:
                         f.write(f"{uid_out} | {pw_out} | {ck_out}\n")
                 emit({"type": "result", "number": num, "status": status, "detail": detail})
             except Exception as exc:
-                emit({"type": "log", "level": "ERR", "text": f"[D{idx+1}] Driver error: {str(exc)[:180]}"})
                 emit({"type": "result", "number": num, "status": "ERROR", "detail": str(exc)[:120]})
             finally:
                 try:
