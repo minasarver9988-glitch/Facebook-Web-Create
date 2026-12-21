@@ -21,9 +21,11 @@ from selenium import webdriver
 
 from fb_create_engine import (
     FBCreateBrowserEngine,
+    LANGUAGE_OPTIONS,
     REG_ENDPOINTS,
     detect_geo_locale_from_number,
     parse_numbers,
+    resolve_accept_language,
 )
 from sky_weather_engine import LiveSkyWeatherCanvas, MarqueeBanner3D
 from updater import (
@@ -35,15 +37,15 @@ from updater import (
 
 BASE_DIR = Path(__file__).resolve().parent
 SAVED_NUMBERS_FILE = BASE_DIR / "saved_numbers.txt"
-CONFIRM_NUMBERS_FILE = BASE_DIR / "confirm_nmber.txt"
+CONFIRM_NUMBERS_FILE = BASE_DIR / "confirm_number.txt"
 UID_PASS_COOKIE_FILE = BASE_DIR / "uid_pass_cookie.txt"
 
 PALETTES: dict[str, dict[str, str]] = {
     "dark": {
-        "bg": "#070D19",
-        "card": "#0F1A2E",
-        "card_alt": "#091220",
-        "border": "#115E59",
+        "bg": "#020206",
+        "card": "transparent",
+        "card_alt": "transparent",
+        "border": "#008080",
         "text": "#F8FAFC",
         "muted": "#4FD1C5",
         "accent": "#008080",
@@ -101,8 +103,14 @@ class FBWebCreateApp:
     def __init__(self, root: ctk.CTk) -> None:
         self.root = root
         self.root.title("QBrain Facebook  Web Create")
-        self.root.geometry("1240x800")
-        self.root.minsize(1020, 680)
+        sw = max(1024, self.root.winfo_screenwidth())
+        sh = max(720, self.root.winfo_screenheight())
+        app_w = min(1180, sw - 40)
+        app_h = min(740, max(520, sh - 80))
+        app_y = max(20, (sh - app_h) // 2)
+        app_x = max(0, (sw - app_w) // 2)
+        self.root.geometry(f"{app_w}x{app_h}+{app_x}+{app_y}")
+        self.root.minsize(960, 400)
 
         self.engine = FBCreateBrowserEngine()
         self.lock = threading.Lock()
@@ -114,6 +122,9 @@ class FBWebCreateApp:
         self._proxy_idx = 0
         self.active_drivers: list[webdriver.Chrome] = []
         self._active_procs: list[subprocess.Popen] = []
+        self._container_win: ctk.CTkToplevel | None = None
+        self._container_slots: dict[int, tk.Frame] = {}
+        self._embedded_hwnds: set[int] = set()
         self.results: list[tuple[int, str, str, str, str]] = []
         self.cookie_results: list[tuple[str, str, str]] = []
         self.device_cards: dict[int, dict] = {}
@@ -130,6 +141,26 @@ class FBWebCreateApp:
 
         self._build_ui()
         self.root.protocol("WM_DELETE_WINDOW", self.on_exit)
+
+    def _toggle_seasonal_touches(self) -> None:
+        self._seasonal_enabled = not self._seasonal_enabled
+        if hasattr(self, "sky_canvas"):
+            self.sky_canvas.set_seasonal_enabled(self._seasonal_enabled)
+        if hasattr(self, "seasonal_btn"):
+            self.seasonal_btn.configure(
+                text="Hide Seasonal Touches" if self._seasonal_enabled else "Show Seasonal Touches"
+            )
+
+    def _tick_devices_clock(self) -> None:
+        """Update live date & time on the Devices tab without extra memory overhead."""
+        try:
+            if hasattr(self, "devices_clock_lbl") and self.devices_clock_lbl.winfo_exists():
+                self.devices_clock_lbl.configure(
+                    text=datetime.now().strftime("%Y-%m-%d  |  %I:%M:%S %p")
+                )
+            self.root.after(1000, self._tick_devices_clock)
+        except Exception:
+            pass
 
     def _palette(self) -> dict[str, str]:
         mode = ctk.get_appearance_mode().lower()
@@ -192,7 +223,7 @@ class FBWebCreateApp:
             self.root,
             corner_radius=12,
             border_width=2,
-            fg_color=(PALETTES["light"]["card"], PALETTES["dark"]["card"]),
+            fg_color="transparent",
             border_color="#008080",
         )
         self.header_card.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 8))
@@ -218,6 +249,23 @@ class FBWebCreateApp:
 
         right_hdr = ctk.CTkFrame(self.header_card, fg_color="transparent")
         right_hdr.grid(row=0, column=2, sticky="e", padx=16, pady=10)
+
+        self._seasonal_enabled = True
+        self.seasonal_btn = ctk.CTkButton(
+            right_hdr,
+            text="Hide Seasonal Touches",
+            width=155,
+            height=26,
+            corner_radius=13,
+            fg_color=("#E2E8F0", "#111827"),
+            hover_color=("#CBD5E1", "#1E293B"),
+            border_width=1,
+            border_color=("#94A3B8", "#38B2AC"),
+            text_color=("#0F172A", "#DBEAFE"),
+            font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+            command=self._toggle_seasonal_touches,
+        )
+        self.seasonal_btn.pack(side="left", padx=(0, 10))
 
         self.clock_lbl = ctk.CTkLabel(
             right_hdr,
@@ -260,7 +308,7 @@ class FBWebCreateApp:
             row.grid_columnconfigure(i, weight=1, uniform="kpi")
 
         card_kw = {
-            "fg_color": (PALETTES["light"]["card"], PALETTES["dark"]["card"]),
+            "fg_color": "transparent",
             "border_color": (PALETTES["light"]["border"], PALETTES["dark"]["border"]),
         }
         self.kpi_total = StatCard(row, "TOTAL NUMBERS", "#38BDF8", **card_kw)
@@ -283,7 +331,7 @@ class FBWebCreateApp:
             self.root,
             corner_radius=10,
             border_width=1,
-            fg_color=(PALETTES["light"]["card"], PALETTES["dark"]["card"]),
+            fg_color="transparent",
             border_color=(PALETTES["light"]["border"], PALETTES["dark"]["border"]),
         )
         bar.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 8))
@@ -319,7 +367,7 @@ class FBWebCreateApp:
             height=235,
             corner_radius=12,
             border_width=2,
-            fg_color=(PALETTES["light"]["card"], PALETTES["dark"]["card"]),
+            fg_color="transparent",
             border_color="#008080",
         )
         self.settings_card.grid(row=0, column=0, sticky="ew", pady=(0, 8))
@@ -329,7 +377,7 @@ class FBWebCreateApp:
             left,
             corner_radius=12,
             border_width=1,
-            fg_color=(PALETTES["light"]["card"], PALETTES["dark"]["card"]),
+            fg_color="transparent",
             border_color=(PALETTES["light"]["border"], PALETTES["dark"]["border"]),
         )
         numbers_card.grid(row=1, column=0, sticky="nsew")
@@ -361,6 +409,24 @@ class FBWebCreateApp:
         )
         self.endpoint_menu.set("Web Signup (facebook.com/reg/?_rdr)")
         self.endpoint_menu.pack(side="left", fill="x", expand=True)
+
+        lang_row = ctk.CTkFrame(parent, fg_color="transparent")
+        lang_row.pack(fill="x", padx=14, pady=(0, 8))
+        ctk.CTkLabel(
+            lang_row,
+            text="Language:",
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+        ).pack(side="left", padx=(0, 8))
+        self.language_menu = ctk.CTkOptionMenu(
+            lang_row,
+            values=list(LANGUAGE_OPTIONS.keys()),
+            height=28,
+            fg_color="#008080",
+            button_color="#006666",
+            button_hover_color="#20B2AA",
+        )
+        self.language_menu.set("Mix Language (All)")
+        self.language_menu.pack(side="left", fill="x", expand=True)
 
         pw_row = ctk.CTkFrame(parent, fg_color="transparent")
         pw_row.pack(fill="x", padx=14, pady=(0, 8))
@@ -507,7 +573,7 @@ class FBWebCreateApp:
             top,
             text="0 unique",
             font=ctk.CTkFont(family="Consolas", size=11, weight="bold"),
-            fg_color=(PALETTES["light"]["card_alt"], PALETTES["dark"]["card_alt"]),
+            fg_color="transparent",
             corner_radius=6,
             padx=8,
             pady=2,
@@ -550,7 +616,7 @@ class FBWebCreateApp:
             parent,
             corner_radius=12,
             border_width=1,
-            fg_color=(PALETTES["light"]["card"], PALETTES["dark"]["card"]),
+            fg_color="transparent",
             border_color=(PALETTES["light"]["border"], PALETTES["dark"]["border"]),
         )
         self.tabs.grid(row=0, column=1, sticky="nsew")
@@ -560,13 +626,28 @@ class FBWebCreateApp:
         tab_cookies = self.tabs.add("Cookies (UID | Pass | Cookie)")
 
         dev_top = ctk.CTkFrame(tab_devices, fg_color="transparent")
-        dev_top.pack(fill="x", padx=6, pady=(4, 6))
+        dev_top.pack(fill="x", padx=6, pady=(4, 4))
         ctk.CTkLabel(
             dev_top,
             text="Live QBrain Virtual Devices (360x640 Independent Mobile Screens)",
             font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             text_color=("#008080", "#4FD1C5"),
         ).pack(side="left")
+
+        self.devices_clock_lbl = ctk.CTkLabel(
+            dev_top,
+            text=datetime.now().strftime("%Y-%m-%d  |  %I:%M:%S %p"),
+            font=ctk.CTkFont(family="Consolas", size=12, weight="bold"),
+            text_color=("#006666", "#38B2AC"),
+        )
+        self.devices_clock_lbl.pack(side="right", padx=(8, 2))
+        self._tick_devices_clock()
+
+        self.devices_marquee = MarqueeBanner3D(
+            tab_devices,
+            text="✦  Facebook Web Creater  ✦  3D RGB Teal Engine  ✦  Live Virtual Devices  ✦",
+        )
+        self.devices_marquee.pack(fill="x", padx=6, pady=(0, 6))
 
         self.devices_scroll = ctk.CTkScrollableFrame(tab_devices, fg_color="transparent")
         self.devices_scroll.pack(fill="both", expand=True, padx=4, pady=(0, 6))
@@ -611,28 +692,19 @@ class FBWebCreateApp:
 
         tree_wrap = ctk.CTkFrame(tab_results, fg_color="transparent")
         tree_wrap.pack(fill="both", expand=True, padx=6, pady=(0, 6))
-        cols = ("idx", "number", "status", "detail", "time")
-        self.tree = ttk.Treeview(tree_wrap, columns=cols, show="headings", selectmode="browse")
-        self.tree.heading("idx", text="#")
-        self.tree.heading("number", text="Phone Number")
-        self.tree.heading("status", text="Status")
-        self.tree.heading("detail", text="Detail")
-        self.tree.heading("time", text="Time")
-        self.tree.column("idx", width=48, anchor="center", stretch=False)
-        self.tree.column("number", width=160, anchor="w")
-        self.tree.column("status", width=105, anchor="center", stretch=False)
-        self.tree.column("detail", width=320, anchor="w")
-        self.tree.column("time", width=85, anchor="center", stretch=False)
-
-        tree_scroll = ctk.CTkScrollbar(tree_wrap, orientation="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=tree_scroll.set)
-        self.tree.pack(side="left", fill="both", expand=True)
-        tree_scroll.pack(side="right", fill="y", padx=(4, 0))
-
-        self.tree_menu = tk.Menu(self.root, tearoff=0)
-        self.tree_menu.add_command(label="Copy Number", command=self._copy_selected_number)
-        self.tree_menu.add_command(label="Copy Full Row", command=self._copy_selected_row)
-        self.tree.bind("<Button-3>", self._show_tree_menu)
+        hdr_row = ctk.CTkFrame(tree_wrap, fg_color="transparent", height=26)
+        hdr_row.pack(fill="x", padx=4, pady=(0, 2))
+        for col_txt, col_w in (("#", 44), ("Phone Number", 150), ("Status", 100), ("Detail", 300), ("Time", 80)):
+            ctk.CTkLabel(
+                hdr_row,
+                text=col_txt,
+                width=col_w,
+                anchor="w" if col_w >= 150 else "center",
+                font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+                text_color="#4FD1C5",
+            ).pack(side="left", padx=4)
+        self.results_scroll = ctk.CTkScrollableFrame(tree_wrap, fg_color="transparent")
+        self.results_scroll.pack(fill="both", expand=True)
 
         log_bar = ctk.CTkFrame(tab_log, fg_color="transparent")
         log_bar.pack(fill="x", padx=6, pady=(4, 6))
@@ -706,7 +778,7 @@ class FBWebCreateApp:
             self.root,
             corner_radius=12,
             border_width=1,
-            fg_color=(PALETTES["light"]["card"], PALETTES["dark"]["card"]),
+            fg_color="transparent",
             border_color=(PALETTES["light"]["border"], PALETTES["dark"]["border"]),
         )
         bar.grid(row=4, column=0, sticky="ew", padx=16, pady=(0, 14))
@@ -1058,12 +1130,24 @@ class FBWebCreateApp:
         return True
 
     def _refresh_tree(self) -> None:
-        self.tree.delete(*self.tree.get_children())
+        for w in self.results_scroll.winfo_children():
+            w.destroy()
         with self.lock:
             rows = list(self.results)
-        for row in rows:
-            if self._row_matches_filter(row[1], row[2], row[3]):
-                self.tree.insert("", "end", values=row)
+        matched = [r for r in rows if self._row_matches_filter(r[1], r[2], r[3])][-150:]
+        for row in matched:
+            rf = ctk.CTkFrame(self.results_scroll, fg_color="transparent", height=24)
+            rf.pack(fill="x", pady=1)
+            st_col = "#4ADE80" if row[2] in ("APPROVED", "FOUND") else ("#F87171" if row[2] in ("BLOCKED", "ERROR") else "#FACC15")
+            for val, w, col in ((str(row[0]), 44, "#94A3B8"), (str(row[1]), 150, "#F8FAFC"), (str(row[2]), 100, st_col), (str(row[3]), 300, "#E2E8F0"), (str(row[4]), 80, "#94A3B8")):
+                ctk.CTkLabel(
+                    rf,
+                    text=val[:45],
+                    width=w,
+                    anchor="w" if w >= 150 else "center",
+                    font=ctk.CTkFont(family="Consolas", size=11),
+                    text_color=col,
+                ).pack(side="left", padx=4)
 
     def _rebuild_virtual_device_cards(self, count: int) -> None:
         for w in self.devices_scroll.winfo_children():
@@ -1081,7 +1165,7 @@ class FBWebCreateApp:
                 corner_radius=12,
                 border_width=2,
                 border_color="#008080",
-                fg_color=(PALETTES["light"]["card_alt"], PALETTES["dark"]["card_alt"]),
+                fg_color="transparent",
             )
             card.grid(row=r, column=c, sticky="nsew", padx=6, pady=6)
 
@@ -1294,7 +1378,115 @@ class FBWebCreateApp:
 
         self.root.after(0, update_ui)
 
+    def _open_browser_container(self, thread_count: int, screen_w: int, screen_h: int) -> None:
+        """Open a single top-half Multi-Browser Container window holding all smartphone slots."""
+        self._close_browser_container()
+        top_h = max(360, int(screen_h * 0.54))
+        win = ctk.CTkToplevel(self.root)
+        win.title("QBrain — Multi-Browser Container")
+        win.geometry(f"{screen_w}x{top_h}+0+0")
+        win.configure(fg_color="#05070E")
+        self._container_win = win
+        self._container_slots = {}
+
+        hdr = ctk.CTkFrame(win, fg_color="#0B1120", height=32, corner_radius=0)
+        hdr.pack(fill="x", side="top")
+        ctk.CTkLabel(
+            hdr,
+            text=f"BROWSER CONTAINER  •  Active ({thread_count} Slots)",
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            text_color="#4FD1C5",
+        ).pack(side="left", padx=12, pady=4)
+
+        grid = ctk.CTkFrame(win, fg_color="#05070E", corner_radius=0)
+        grid.pack(fill="both", expand=True, padx=4, pady=4)
+        cols = max(7, thread_count) if thread_count <= 7 else max(4, (thread_count + 1) // 2)
+        rows = 1 if thread_count <= 7 else 2
+        for c in range(cols):
+            grid.grid_columnconfigure(c, weight=1, uniform="slot")
+        for r in range(rows):
+            grid.grid_rowconfigure(r, weight=1, uniform="slot")
+
+        for i in range(thread_count):
+            r, c = divmod(i, cols)
+            card = ctk.CTkFrame(grid, fg_color="#0B1120", border_width=1, border_color="#008080", corner_radius=6)
+            card.grid(row=r, column=c, sticky="nsew", padx=3, pady=3)
+            top_bar = ctk.CTkFrame(card, fg_color="#0F172A", height=22, corner_radius=4)
+            top_bar.pack(fill="x", side="top")
+            ctk.CTkLabel(
+                top_bar,
+                text=f"Browser {i + 1:02d}",
+                font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+                text_color="#F8FAFC",
+            ).pack(side="left", padx=8, pady=1)
+            ctk.CTkLabel(
+                top_bar,
+                text="embedded",
+                font=ctk.CTkFont(family="Consolas", size=10),
+                text_color="#4ADE80",
+            ).pack(side="right", padx=8, pady=1)
+            host = tk.Frame(card, bg="#020206", highlightthickness=0, bd=0)
+            host.pack(fill="both", expand=True, padx=2, pady=2)
+            self._container_slots[i] = host
+
+    def _close_browser_container(self) -> None:
+        if self._container_win is not None:
+            try:
+                if self._container_win.winfo_exists():
+                    self._container_win.destroy()
+            except Exception:
+                pass
+        self._container_win = None
+        self._container_slots = {}
+        self._embedded_hwnds = set()
+
+    def _embed_chrome_into_slot(self, driver: webdriver.Chrome, index: int, attempt: int = 0) -> None:
+        """Embed a Chrome window into its smartphone slot inside Multi-Browser Container."""
+        host = self._container_slots.get(index)
+        if host is None or not host.winfo_exists():
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            found_hwnds: list[int] = []
+
+            EnumWindowsProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+            def _cb(hwnd: int, _lparam: int) -> bool:
+                if hwnd in self._embedded_hwnds or not user32.IsWindowVisible(hwnd):
+                    return True
+                buf = ctypes.create_unicode_buffer(256)
+                user32.GetClassNameW(hwnd, buf, 256)
+                if buf.value == "Chrome_WidgetWin_1":
+                    found_hwnds.append(hwnd)
+                return True
+
+            user32.EnumWindows(EnumWindowsProc(_cb), 0)
+            if not found_hwnds:
+                if attempt < 15:
+                    self.root.after(150, lambda d=driver, idx=index, att=attempt + 1: self._embed_chrome_into_slot(d, idx, att))
+                return
+            hwnd = found_hwnds[0]
+            self._embedded_hwnds.add(hwnd)
+            GWL_STYLE = -16
+            WS_CAPTION = 0x00C00000
+            WS_THICKFRAME = 0x00040000
+            WS_CHILD = 0x40000000
+            style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+            style = (style & ~WS_CAPTION & ~WS_THICKFRAME) | WS_CHILD
+            user32.SetWindowLongW(hwnd, GWL_STYLE, style)
+            user32.SetParent(hwnd, host.winfo_id())
+            w = max(210, host.winfo_width())
+            h = max(320, host.winfo_height())
+            user32.MoveWindow(hwnd, 0, 0, w, h, True)
+        except Exception:
+            pass
+
     def _set_running_state(self, running: bool) -> None:
+        if not running:
+            self._close_browser_container()
         self.running = running
 
         def update() -> None:
@@ -1333,6 +1525,7 @@ class FBWebCreateApp:
         thread_count = max(1, min(30, self.threads_var.get(), len(numbers)))
         selected_ep = self.endpoint_menu.get()
         reg_url = REG_ENDPOINTS.get(selected_ep, "https://www.facebook.com/reg/?_rdr")
+        lang_choice = self.language_menu.get()
         custom_password = self.custom_password_var.get().strip()
         try:
             resend_count = max(0, min(50, int(self.resend_count_var.get().strip() or "0")))
@@ -1376,7 +1569,7 @@ class FBWebCreateApp:
 
         self._set_running_state(True)
         self._log(
-            f"Starting QBrain Facebook Web Create | Numbers: {len(numbers)} | Devices: {thread_count} | VirtualMobile: {virtual_device} | FBLite: {is_fb_lite} | Headless: {headless}",
+            f"Starting QBrain Facebook Web Create | Numbers: {len(numbers)} | Devices: {thread_count} | Lang: {lang_choice} | VirtualMobile: {virtual_device} | FBLite: {is_fb_lite} | Headless: {headless}",
             "INFO",
         )
 
@@ -1386,6 +1579,7 @@ class FBWebCreateApp:
                 run_stop_event,
                 task_queue,
                 reg_url,
+                lang_choice,
                 custom_password,
                 resend_count,
                 resend_delay_sec,
@@ -1406,6 +1600,7 @@ class FBWebCreateApp:
         run_stop_event: threading.Event,
         task_queue: queue.Queue[str],
         reg_url: str,
+        lang_choice: str,
         custom_password: str,
         resend_count: int,
         resend_delay_sec: float,
@@ -1421,6 +1616,8 @@ class FBWebCreateApp:
         workers: list[threading.Thread] = []
         screen_w = self.root.winfo_screenwidth()
         screen_h = self.root.winfo_screenheight()
+        if not headless:
+            self.root.after(0, lambda: self._open_browser_container(thread_count, screen_w, screen_h))
         worker_fn = self._fb_lite_virtual_device_worker if is_fb_lite else self._worker_loop
 
         for idx in range(thread_count):
@@ -1432,6 +1629,7 @@ class FBWebCreateApp:
                     thread_count,
                     task_queue,
                     reg_url,
+                    lang_choice,
                     custom_password,
                     resend_count,
                     resend_delay_sec,
@@ -1681,6 +1879,7 @@ class FBWebCreateApp:
         thread_count: int,
         task_queue: queue.Queue[str],
         reg_url: str,
+        lang_choice: str,
         custom_password: str,
         resend_count: int,
         resend_delay_sec: float,
@@ -1707,8 +1906,8 @@ class FBWebCreateApp:
                 try:
                     if driver is None:
                         proxy = self._get_next_proxy()
-                        _, accept_lang = detect_geo_locale_from_number(number)
-                        self._log(f"[Device {index + 1}] Booting Persistent Virtual Device...", "INFO")
+                        accept_lang = resolve_accept_language(lang_choice, number, index)
+                        self._log(f"[Device {index + 1}] Booting Persistent Virtual Device ({accept_lang.split(',')[0]})...", "INFO")
                         driver = self.engine.create_driver(
                             index=index,
                             thread_count=thread_count,
@@ -1795,6 +1994,7 @@ class FBWebCreateApp:
         thread_count: int,
         task_queue: queue.Queue[str],
         reg_url: str,
+        lang_choice: str,
         custom_password: str,
         resend_count: int,
         resend_delay_sec: float,
@@ -1819,7 +2019,8 @@ class FBWebCreateApp:
             driver: webdriver.Chrome | None = None
             try:
                 proxy = self._get_next_proxy()
-                _, accept_lang = detect_geo_locale_from_number(number)
+                accept_lang = resolve_accept_language(lang_choice, number, index)
+                is_desktop_url = "www.facebook.com" in reg_url.lower()
                 driver = self.engine.create_driver(
                     index=index,
                     thread_count=thread_count,
@@ -1830,10 +2031,12 @@ class FBWebCreateApp:
                     accept_lang=accept_lang,
                     screen_w=screen_w,
                     screen_h=screen_h,
-                    mobile_virtual=virtual_device,
+                    mobile_virtual=(False if is_desktop_url else virtual_device),
                 )
                 with self.lock:
                     self.active_drivers.append(driver)
+                if not headless:
+                    self.root.after(200, lambda d=driver, idx=index: self._embed_chrome_into_slot(d, idx))
 
                 otp_cb = self._request_manual_otp if manual_otp else None
 

@@ -10,3 +10,6 @@ proxies.txt
 output/
 core/
 *.log
+
+electron_ui/node_modules/
+otp_received.txt

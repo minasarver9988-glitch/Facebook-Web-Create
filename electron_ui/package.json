@@ -1,0 +1,12 @@
+{
+  "name": "qbrain-fb-web-create",
+  "version": "1.0.0",
+  "description": "QBrain Facebook Web Create - Glassmorphism Neon Fiber-Optic UI",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "electron": "^31.0.0"
+  }
+}

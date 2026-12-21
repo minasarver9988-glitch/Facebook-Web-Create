@@ -1,0 +1,212 @@
+const { app, BrowserWindow, ipcMain, screen, dialog } = require("electron");
+const path = require("path");
+const fs = require("fs");
+const { spawn, exec } = require("child_process");
+
+let mainWin = null;
+let containerWin = null;
+let pyProc = null;
+
+function killTree() {
+  if (pyProc && pyProc.pid) {
+    try { exec(`taskkill /F /T /PID ${pyProc.pid}`); } catch {}
+    pyProc = null;
+  }
+}
+
+function closeContainer() {
+  if (containerWin && !containerWin.isDestroyed()) {
+    try { containerWin.close(); } catch {}
+  }
+  containerWin = null;
+}
+
+function openContainer(threads) {
+  closeContainer();
+  const { width: sw, height: sh } = screen.getPrimaryDisplay().workAreaSize;
+  const topH = Math.max(360, Math.floor(sh * 0.54));
+  containerWin = new BrowserWindow({
+    x: 0,
+    y: 0,
+    width: sw,
+    height: topH,
+    backgroundColor: "#05070E",
+    title: "QBrain — Multi-Browser Container",
+    alwaysOnTop: false,
+  });
+  containerWin.setMenuBarVisibility(false);
+  const cols = Math.max(7, threads);
+  const slotsHtml = Array.from({ length: threads }, (_, i) =>
+    `<div style="border:1px solid #008080;border-radius:6px;background:#0B1120;display:flex;flex-direction:column;overflow:hidden;min-height:0;">
+      <div style="padding:3px 8px;background:#0F172A;color:#F8FAFC;font:700 11px Segoe UI;display:flex;justify-content:space-between;">
+        <span>Browser ${String(i + 1).padStart(2, "0")}</span><span style="color:#4ADE80;">live</span>
+      </div>
+      <div style="flex:1;min-height:0;background:#020206;display:flex;align-items:center;justify-content:center;">
+        <img id="slot-img-${i}" style="width:100%;height:100%;object-fit:contain;display:block;" />
+      </div>
+    </div>`
+  ).join("");
+  const html = `<html><body style="margin:0;background:#05070E;color:#4FD1C5;font-family:Segoe UI;display:flex;flex-direction:column;height:100vh;">
+    <div style="padding:6px 12px;background:#0B1120;font-size:12px;font-weight:700;">BROWSER CONTAINER • Active (${threads} Slots)</div>
+    <div style="flex:1;display:grid;grid-template-columns:repeat(${cols},1fr);gap:6px;padding:6px;">${slotsHtml}</div>
+  </body></html>`;
+  containerWin.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+}
+
+function createWindow() {
+  mainWin = new BrowserWindow({
+    width: 1180,
+    height: 740,
+    backgroundColor: "#020206",
+    title: "QBrain Facebook Web Create — ULTRA FAST",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  mainWin.setMenuBarVisibility(false);
+  mainWin.loadFile(path.join(__dirname, "index.html"));
+}
+
+function checkAutoUpdate() {
+  const rootDir = path.join(__dirname, "..");
+  const venvPy = path.join(rootDir, ".venv", "Scripts", "python.exe");
+  const pyExe = fs.existsSync(venvPy) ? venvPy : "python";
+  const code = [
+    "import updater, json",
+    "has_upd, rv, files = updater.check_for_update()",
+    "if has_upd:",
+    "    ok = updater.apply_update(files)",
+    "    print('UPDATED' if ok else 'FAIL')",
+    "else:",
+    "    print('UP_TO_DATE')",
+  ].join("\n");
+  const up = spawn(pyExe, ["-c", code], { cwd: rootDir });
+  let out = "";
+  up.stdout.on("data", (d) => { out += d.toString(); });
+  up.on("close", () => {
+    if (out.includes("UPDATED")) {
+      app.relaunch();
+      app.exit(0);
+    }
+  });
+}
+
+app.whenReady().then(() => {
+  createWindow();
+  setTimeout(checkAutoUpdate, 1500);
+});
+app.on("window-all-closed", () => {
+  killTree();
+  closeContainer();
+  app.quit();
+});
+
+ipcMain.handle("is-admin-repo", async () => {
+  return fs.existsSync(path.join(__dirname, "..", ".git"));
+});
+
+ipcMain.handle("load-saved-numbers", async () => {
+  const numFile = path.join(__dirname, "..", "saved_numbers.txt");
+  try {
+    if (fs.existsSync(numFile)) {
+      return fs.readFileSync(numFile, "utf8");
+    }
+  } catch {}
+  return "";
+});
+
+ipcMain.on("save-numbers", (_ev, txt) => {
+  try {
+    fs.writeFileSync(path.join(__dirname, "..", "saved_numbers.txt"), txt || "", "utf8");
+  } catch {}
+});
+
+ipcMain.handle("import-txt-file", async () => {
+  try {
+    const res = await dialog.showOpenDialog(mainWin, {
+      title: "Select Phone Numbers (.txt)",
+      filters: [{ name: "Text Files", extensions: ["txt"] }],
+      properties: ["openFile"],
+    });
+    if (!res.canceled && res.filePaths && res.filePaths[0]) {
+      return fs.readFileSync(res.filePaths[0], "utf8");
+    }
+  } catch {}
+  return null;
+});
+
+ipcMain.on("start-automation", (_ev, cfg) => {
+  killTree();
+  if (!cfg.headless) {
+    openContainer(Math.max(1, Math.min(30, parseInt(cfg.threads || 3, 10))));
+    if (containerWin && !containerWin.isDestroyed()) {
+      cfg.container_hwnd = containerWin.getNativeWindowHandle().readUInt32LE(0);
+    }
+  }
+  if (mainWin && !mainWin.isDestroyed()) {
+    cfg.main_hwnd = mainWin.getNativeWindowHandle().readUInt32LE(0);
+  }
+  const rootDir = path.join(__dirname, "..");
+  const venvPy = path.join(rootDir, ".venv", "Scripts", "python.exe");
+  const pyExe = fs.existsSync(venvPy) ? venvPy : "python";
+  const runner = path.join(rootDir, "bridge_runner.py");
+
+  pyProc = spawn(pyExe, [runner], { cwd: rootDir });
+  pyProc.stdin.write(JSON.stringify(cfg) + "\n");
+  pyProc.stdin.end();
+
+  let buf = "";
+  pyProc.stdout.on("data", (chunk) => {
+    buf += chunk.toString();
+    const lines = buf.split("\n");
+    buf = lines.pop();
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      try {
+        const msg = JSON.parse(line);
+        if (msg.type === "frame") {
+          if (containerWin && !containerWin.isDestroyed()) {
+            containerWin.webContents.executeJavaScript(
+              `var el=document.getElementById('slot-img-${msg.slot}');if(el)el.src='data:image/png;base64,${msg.img}';`
+            ).catch(() => {});
+          }
+        } else if (mainWin && !mainWin.isDestroyed()) {
+          mainWin.webContents.send("engine-event", msg);
+        }
+      } catch {}
+    }
+  });
+  pyProc.stderr.on("data", (chunk) => {
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send("engine-event", { type: "log", level: "ERR", text: chunk.toString().trim() });
+    }
+  });
+  pyProc.on("close", () => {
+    pyProc = null;
+    closeContainer();
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send("engine-event", { type: "done" });
+    }
+  });
+});
+
+ipcMain.on("stop-automation", () => {
+  killTree();
+  closeContainer();
+});
+
+ipcMain.on("check-update-now", () => {
+  checkAutoUpdate();
+});
+
+ipcMain.on("publish-update", () => {
+  const rootDir = path.join(__dirname, "..");
+  exec('git add -A && git commit -m "Update release" && git push origin main', { cwd: rootDir }, (err, stdout, stderr) => {
+    const msg = err ? (stderr || err.message) : (stdout || "Published to GitHub!");
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send("engine-event", { type: "log", level: err ? "ERR" : "INFO", text: `[Publish] ${msg.trim()}` });
+    }
+  });
+});

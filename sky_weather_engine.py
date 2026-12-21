@@ -44,6 +44,7 @@ class LiveSkyWeatherCanvas(tk.Canvas):
         self._tick = 0
         self._lightning_frames = 0
         self._weather_mode = "auto"
+        self._seasonal_enabled = True
         self._last_bg: str | None = None
         self._item_vis: dict[int, bool] = {}
         self._item_fill: dict[int, str] = {}
@@ -57,59 +58,34 @@ class LiveSkyWeatherCanvas(tk.Canvas):
         self._sun_glow_id: int = 0
         self._clouds: list[tuple[list[int], float, float, float]] = []
         self._birds: list[tuple[int, float, float, float, float]] = []
-        self._rain: list[tuple[int, float, float, float, float]] = []
-        self._season_items: list[tuple[int, float, float, float, float]] = []
+        self._fiber_rays: list[tuple[int, int, float, float, float, str, str]] = []
+        self._center_glow_ids: list[int] = []
 
         self._init_scene_items()
         self.bind("<Configure>", self._on_resize)
         self.after(80, self._animate)
 
     def _init_scene_items(self) -> None:
-        # 42 twinkling stars
-        for _ in range(42):
-            rx = random.random()
-            ry = random.uniform(0.02, 0.55)
-            sz = random.choice((1.5, 2.0, 2.5))
-            phase = random.uniform(0, math.pi * 2)
-            sid = self.create_oval(0, 0, sz, sz, fill="#E2E8F0", outline="")
-            self._stars.append((sid, rx, ry, sz, phase))
+        # Dark Neon Fiber-Optic Burst: 48 pre-allocated radiating rays + tip dots (ultra-low CPU)
+        for i in range(48):
+            angle = (i / 48.0) * math.pi * 2.0 + random.uniform(-0.025, 0.025)
+            length_ratio = random.uniform(0.32, 0.96)
+            phase = random.uniform(0, math.pi * 2.0)
+            deg = (math.degrees(angle) % 360.0)
+            if 170.0 <= deg < 265.0:
+                ray_col, dot_col = random.choice((("#FF2A5F", "#FF85A1"), ("#FF4D79", "#FFB3C6")))
+            elif 265.0 <= deg or deg < 10.0:
+                ray_col, dot_col = random.choice((("#4ADE80", "#BBF7D0"), ("#84CC16", "#ECFCCB")))
+            else:
+                ray_col, dot_col = random.choice((("#A855F7", "#E9D5FF"), ("#6366F1", "#C7D2FE"), ("#38BDF8", "#BAE6FD")))
+            lid = self.create_line(0, 0, 0, 0, fill=ray_col, width=1.15)
+            did = self.create_oval(0, 0, 3, 3, fill=dot_col, outline="")
+            self._fiber_rays.append((lid, did, angle, length_ratio, phase, ray_col, dot_col))
 
-        # Glowing planet / world (upper-right sky)
-        for r, col in ((64, "#0B3B45"), (52, "#0E4F5C"), (42, "#136878")):
+        # Bright white/magenta center glow
+        for r, col in ((46, "#4A1259"), (28, "#FF4FD8"), (14, "#FFFFFF")):
             gid = self.create_oval(0, 0, r * 2, r * 2, fill=col, outline="")
-            self._planet_glow_ids.append(gid)
-        self._planet_core_id = self.create_oval(0, 0, 68, 68, fill="#008080", outline="#4FD1C5", width=1)
-        for _ in range(4):
-            lid = self.create_oval(0, 0, 14, 9, fill="#20B2AA", outline="")
-            self._planet_land_ids.append(lid)
-
-        # Sun + soft halo
-        self._sun_glow_id = self.create_oval(0, 0, 76, 76, fill="#F59E0B", outline="")
-        self._sun_id = self.create_oval(0, 0, 44, 44, fill="#FDE047", outline="")
-
-        # 5 drifting clouds (3 ovals each)
-        for i in range(5):
-            parts = [
-                self.create_oval(0, 0, 52, 26, fill="#334155", outline=""),
-                self.create_oval(0, 0, 44, 24, fill="#334155", outline=""),
-                self.create_oval(0, 0, 40, 20, fill="#334155", outline=""),
-            ]
-            self._clouds.append((parts, i * 0.22, random.uniform(0.06, 0.28), random.uniform(0.35, 0.75)))
-
-        # 6 flying birds (morning & evening)
-        for i in range(6):
-            bid = self.create_line(0, 0, 6, -3, 12, 0, fill="#94A3B8", width=1.6, smooth=True)
-            self._birds.append((bid, random.uniform(0, 1), random.uniform(0.10, 0.34), random.uniform(1.2, 2.1), i * 0.9))
-
-        # 36 raindrops
-        for _ in range(36):
-            rid = self.create_line(0, 0, -2, 10, fill="#38BDF8", width=1.2)
-            self._rain.append((rid, random.random(), random.random(), random.uniform(7.0, 11.5), random.uniform(1.0, 2.0)))
-
-        # 18 season particles (winter fog / spring petals / autumn kashful)
-        for _ in range(18):
-            pid = self.create_oval(0, 0, 6, 6, fill="#F472B6", outline="")
-            self._season_items.append((pid, random.random(), random.random(), random.uniform(0.6, 1.4), random.uniform(0, 6.28)))
+            self._center_glow_ids.append(gid)
 
     def _on_resize(self, event: tk.Event) -> None:
         if event.width > 100 and event.height > 100:
@@ -126,143 +102,38 @@ class LiveSkyWeatherCanvas(tk.Canvas):
             self._item_fill[item_id] = color
             self.itemconfigure(item_id, fill=color)
 
+    def set_seasonal_enabled(self, enabled: bool) -> None:
+        self._seasonal_enabled = bool(enabled)
+        if not self._seasonal_enabled:
+            for item_id in list(self._item_vis.keys()):
+                self._set_visible(item_id, False)
+
     def _animate(self) -> None:
         self._tick += 1
-        now = datetime.now()
-        phase = _time_phase(now.hour)
-        season = _season_for_month(now.month)
         w, h = self._canvas_w, self._canvas_h
+        if self._last_bg != "#020206":
+            self._last_bg = "#020206"
+            self.configure(bg="#020206")
 
-        # Lightning flash during monsoon / rain
-        is_rain = season == "monsoon" or (self._tick % 900 > 650)
-        if is_rain and self._lightning_frames == 0 and random.random() < 0.008:
-            self._lightning_frames = 3
+        if self._seasonal_enabled:
+            cx, cy = w * 0.50, h * 0.46
+            max_r = math.hypot(w, h) * 0.56
+            t = self._tick * 0.08
+            for lid, did, angle, length_ratio, phase, ray_col, dot_col in self._fiber_rays:
+                pulse = 1.0 + 0.04 * math.sin(t + phase)
+                r = max_r * length_ratio * pulse
+                ex = cx + math.cos(angle) * r
+                ey = cy + math.sin(angle) * r
+                self._set_visible(lid, True)
+                self._set_visible(did, True)
+                self.coords(lid, cx, cy, ex, ey)
+                self.coords(did, ex - 1.8, ey - 1.8, ex + 1.8, ey + 1.8)
+            for idx, gid in enumerate(self._center_glow_ids):
+                rad = (46, 28, 14)[idx] * (1.0 + 0.06 * math.sin(t * 1.3 + idx))
+                self._set_visible(gid, True)
+                self.coords(gid, cx - rad, cy - rad, cx + rad, cy + rad)
 
-        if self._lightning_frames > 0:
-            bg = "#334155" if self._lightning_frames % 2 == 1 else "#1E293B"
-            self._lightning_frames -= 1
-        else:
-            bg = {
-                "night": "#070D19",
-                "morning": "#13213A",
-                "day": "#0F1E33",
-                "evening": "#1E1B2E",
-            }[phase]
-        if bg != self._last_bg:
-            self._last_bg = bg
-            self.configure(bg=bg)
-
-        # Stars (night & dawn)
-        show_stars = phase in ("night", "morning")
-        for sid, rx, ry, sz, ph in self._stars:
-            self._set_visible(sid, show_stars)
-            if show_stars:
-                x = rx * w
-                y = ry * h
-                self.coords(sid, x, y, x + sz, y + sz)
-                bright = 0.5 + 0.5 * math.sin(self._tick * 0.09 + ph)
-                col = "#F8FAFC" if bright > 0.72 else ("#94A3B8" if bright > 0.35 else "#334155")
-                self._set_fill(sid, col)
-
-        # Glowing Planet / World
-        px = w * 0.86
-        py = h * 0.16
-        pulse = 1.0 + 0.04 * math.sin(self._tick * 0.05)
-        for idx, gid in enumerate(self._planet_glow_ids):
-            r = (62 - idx * 11) * pulse
-            self.coords(gid, px - r, py - r, px + r, py + r)
-            self._set_visible(gid, phase in ("night", "evening"))
-        self.coords(self._planet_core_id, px - 30, py - 30, px + 30, py + 30)
-        self._set_visible(self._planet_core_id, phase in ("night", "evening"))
-        offsets = [(-12, -8, 16, 10), (4, -14, 14, 8), (-6, 8, 18, 9), (8, 4, 12, 8)]
-        for lid, (ox, oy, lw, lh) in zip(self._planet_land_ids, offsets):
-            self._set_visible(lid, phase in ("night", "evening"))
-            drift = math.sin(self._tick * 0.02) * 3
-            self.coords(lid, px + ox + drift, py + oy, px + ox + lw + drift, py + oy + lh)
-
-        # Sun (morning, day, evening)
-        show_sun = phase in ("morning", "day", "evening")
-        self._set_visible(self._sun_id, show_sun)
-        self._set_visible(self._sun_glow_id, show_sun)
-        if show_sun:
-            sx = w * (0.20 if phase == "morning" else (0.50 if phase == "day" else 0.78))
-            sy = h * (0.20 if phase == "morning" else (0.11 if phase == "day" else 0.24))
-            sun_col = "#FDE047" if phase != "evening" else "#FB923C"
-            halo_col = "#78350F" if phase == "evening" else "#422006"
-            self._set_fill(self._sun_id, sun_col)
-            self._set_fill(self._sun_glow_id, halo_col)
-            self.coords(self._sun_glow_id, sx - 36 * pulse, sy - 36 * pulse, sx + 36 * pulse, sy + 36 * pulse)
-            self.coords(self._sun_id, sx - 20, sy - 20, sx + 20, sy + 20)
-
-        # Clouds
-        cloud_col = "#1E293B" if phase == "night" else ("#334155" if is_rain else "#1E3A5F")
-        new_clouds = []
-        for parts, rx, ry, spd in self._clouds:
-            rx = (rx + spd / max(400, w)) % 1.15
-            cx = (rx - 0.08) * w
-            cy = ry * h
-            self.coords(parts[0], cx, cy, cx + 64, cy + 28)
-            self.coords(parts[1], cx + 22, cy - 10, cx + 78, cy + 22)
-            self.coords(parts[2], cx + 44, cy + 2, cx + 96, cy + 26)
-            for p_id in parts:
-                self._set_fill(p_id, cloud_col)
-            new_clouds.append((parts, rx, ry, spd))
-        self._clouds = new_clouds
-
-        # Flying birds (morning & evening)
-        show_birds = phase in ("morning", "evening") and not is_rain
-        new_birds = []
-        for bid, rx, ry, spd, ph in self._birds:
-            self._set_visible(bid, show_birds)
-            if show_birds:
-                rx = (rx + spd / max(400, w)) % 1.05
-                bx = rx * w
-                by = ry * h + math.sin(self._tick * 0.12 + ph) * 6
-                wing = math.sin(self._tick * 0.35 + ph) * 4
-                self.coords(bid, bx - 7, by + wing, bx, by - 3, bx + 7, by + wing)
-            new_birds.append((bid, rx, ry, spd, ph))
-        self._birds = new_birds
-
-        # Raindrops
-        new_rain = []
-        for rid, rx, ry, vy, vx in self._rain:
-            self._set_visible(rid, is_rain)
-            if is_rain:
-                ry = (ry + vy / max(300, h)) % 1.0
-                rx = (rx - vx / max(500, w)) % 1.0
-                x = rx * w
-                y = ry * h
-                self.coords(rid, x, y, x - 2, y + 11)
-            new_rain.append((rid, rx, ry, vy, vx))
-        self._rain = new_rain
-
-        # Season particles (winter fog, spring blossoms, autumn kashful)
-        show_season = not is_rain and season in ("winter", "spring", "autumn")
-        new_season = []
-        for pid, rx, ry, spd, ph in self._season_items:
-            self._set_visible(pid, show_season)
-            if show_season:
-                if season == "winter":
-                    rx = (rx + 0.0008 * spd) % 1.05
-                    x, y = rx * w, (0.65 + (ry * 0.3)) * h
-                    self._set_fill(pid, "#475569")
-                    self.coords(pid, x, y, x + 28, y + 7)
-                elif season == "spring":
-                    ry = (ry + 0.0018 * spd) % 1.0
-                    rx = (rx + 0.0009 * math.sin(self._tick * 0.05 + ph)) % 1.0
-                    x, y = rx * w, ry * h
-                    self._set_fill(pid, "#F472B6")
-                    self.coords(pid, x, y, x + 6, y + 6)
-                else:  # autumn kashful
-                    rx = (rx + 0.0014 * spd) % 1.05
-                    ry = (ry + 0.0005 * math.sin(self._tick * 0.06 + ph)) % 1.0
-                    x, y = rx * w, ry * h
-                    self._set_fill(pid, "#E2E8F0")
-                    self.coords(pid, x, y, x + 7, y + 4)
-            new_season.append((pid, rx, ry, spd, ph))
-        self._season_items = new_season
-
-        self.after(120, self._animate)
+        self.after(180, self._animate)
 
 
 class MarqueeBanner3D(ctk.CTkFrame):

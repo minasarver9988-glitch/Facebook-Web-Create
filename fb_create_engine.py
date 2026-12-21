@@ -17,6 +17,7 @@ from pathlib import Path
 from selenium import webdriver
 from selenium.common.exceptions import StaleElementReferenceException, WebDriverException
 from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import Select
@@ -40,6 +41,36 @@ COUNTRY_CODE_TO_LANG: dict[str, str] = {
     "966": "ar-SA,ar;q=0.9,en;q=0.8",
     "971": "ar-AE,ar;q=0.9,en;q=0.8",
 }
+
+LANGUAGE_OPTIONS: dict[str, str] = {
+    "Mix Language (All)": "MIX",
+    "Auto (From Number)": "AUTO",
+    "English (en-US)": "en-US,en;q=0.9",
+    "Italiano (it-IT)": "it-IT,it;q=0.9,en;q=0.8",
+    "বাংলা (bn-BD)": "bn-BD,bn;q=0.9,en;q=0.8",
+    "Español (es-ES)": "es-ES,es;q=0.9,en;q=0.8",
+    "Français (fr-FR)": "fr-FR,fr;q=0.9,en;q=0.8",
+    "Deutsch (de-DE)": "de-DE,de;q=0.9,en;q=0.8",
+    "Português (pt-PT)": "pt-PT,pt;q=0.9,en;q=0.8",
+    "Türkçe (tr-TR)": "tr-TR,tr;q=0.9,en;q=0.8",
+    "Indonesian (id-ID)": "id-ID,id;q=0.9,en;q=0.8",
+    "العربية (ar-SA)": "ar-SA,ar;q=0.9,en;q=0.8",
+    "हिन्दी (hi-IN)": "hi-IN,hi;q=0.9,en;q=0.8",
+    "Русский (ru-RU)": "ru-RU,ru;q=0.9,en;q=0.8",
+}
+_MIX_LANG_POOL: tuple[str, ...] = tuple(
+    v for v in LANGUAGE_OPTIONS.values() if v not in ("MIX", "AUTO")
+)
+
+
+def resolve_accept_language(lang_choice: str, number: str, worker_index: int = 0) -> str:
+    """Resolve Accept-Language from Mix, Auto, or a specific selected language."""
+    val = LANGUAGE_OPTIONS.get(lang_choice, "MIX")
+    if val == "MIX":
+        return _MIX_LANG_POOL[(worker_index + random.randint(0, len(_MIX_LANG_POOL) - 1)) % len(_MIX_LANG_POOL)]
+    if val == "AUTO":
+        return detect_geo_locale_from_number(number)[1]
+    return val
 
 FIRST_NAMES = (
     "Alexander", "Samantha", "Benjamin", "Victoria", "Jonathan", "Christina",
@@ -68,11 +99,11 @@ CONFIRM_MARKERS: tuple[str, ...] = (
     "introduce el código de confirmación", "ingresa el código", "hemos enviado un código",
     "saisissez le code de confirmation", "entrez le code", "nous avons envoyé un code",
     "gib den bestätigungscode ein", "bestätigungscode eingeben", "wir haben einen code",
-    "insira o código de confirmação", "digite o código", "enviamos um código",
+    "insira o código de confirmação", "inserir o código de confirmação", "código de confirmação", "digite o código", "enviamos um código",
     # Türkçe / Indonesian / Arabic / Bengali / Hindi / Russian
     "onay kodunu gir", "doğrulama kodunu gir", "masukkan kode konfirmasi", "kode konfirmasi",
-    "أدخل رمز التأكيد", "أدخل الرمز", "নিশ্চিতকরণ কোড", "কোডটি লিখুন",
-    "पुष्टिकरण कोड", "введите код подтверждения",
+    "أدخل رمز التأكيد", "إدخال رمز التأكيد", "أدخل الرمز", "কনফার্মেশন কোড লিখুন", "নিশ্চিতকরণ কোড", "কোডটি লিখুন",
+    "पुष्टिकरण कोड", "कन्फ़र्मेशन कोड डालें", "введите код подтверждения",
 )
 
 BLOCK_MARKERS: tuple[str, ...] = (
@@ -82,9 +113,9 @@ BLOCK_MARKERS: tuple[str, ...] = (
     "non ci è stato possibile creare un account", "non è stato possibile creare un account", "impossibile creare un account", "temporaneamente bloccato",
     "riprova più tardi", "qualcosa è andato storto", "account è stato disabilitato",
     # Other languages
-    "no pudimos crear una cuenta", "nous n'avons pas pu créer", "wir konnten kein konto erstellen",
-    "não foi possível criar uma conta", "hesap oluşturulamadı", "kami tidak dapat membuat akun",
-    "تعذر إنشاء حساب", "অ্যাকাউন্ট তৈরি করা যায়নি", "не удалось создать аккаунт",
+    "no pudimos crear una cuenta", "no se pudo crear", "nous n'avons pas pu créer", "impossible de créer un compte", "es konnte kein konto erstellt werden", "wir konnten kein konto erstellen",
+    "não foi possível criar uma conta", "hesap oluşturulamadı", "senin için bir hesap oluşturamadık", "kami tidak dapat membuat akun", "kami tidak bisa membuat akun",
+    "تعذر إنشاء حساب", "تعذر إنشاء حساب لك", "تعذّر إنشاء حساب لك", "हम आपके लिए अकाउंट नहीं बना सके", "আমরা আপনার জন্য কোনো অ্যাকাউন্ট তৈরি করতে পারিনি", "অ্যাকাউন্ট তৈরি করতে পারিনি", "অ্যাকাউন্ট তৈরি করা যায়নি", "не удалось создать аккаунт",
 )
 
 RESEND_STOP_MARKERS: tuple[str, ...] = (
@@ -105,103 +136,117 @@ SAVE_LOGIN_MARKERS: tuple[str, ...] = (
     "save your login info", "salvare le informazioni di accesso", "salva le informazioni di accesso",
     "guardar tu información de inicio", "enregistrer vos informations de connexion",
     "anmeldeinformationen speichern", "salvar suas informações de login",
-    "giriş bilgilerini kaydet", "simpan info login", "حفظ معلومات تسجيل الدخول",
+    "giriş bilgilerini kaydet", "simpan info login", "حفظ معلومات تسجيل الدخول", "लॉग इन क्रेडेंशियल सेव करें", "сохранить данные для входа", "আপনার লগ ইনের তথ্য সেভ করবেন",
 )
 
 DOB_POPUP_MARKERS: tuple[str, ...] = (
-    "setting your date of birth", "data di nascita che stai impostando", "stai impostando la tua data di nascita",
-    "impostando la data di nascita", "configurando tu fecha de nacimiento",
-    "définissez votre date de naissance", "geburtsdatum auf",
-    "definindo sua data de nascimento", "doğum tarihini", "mengatur tanggal lahir",
+    "setting your date of birth", "setting your birthday", "data di nascita che stai impostando", "stai impostando la tua data di nascita",
+    "impostando la data di nascita", "configurando tu fecha de nacimiento", "fecha de nacimiento se definirá",
+    "définissez votre date de naissance", "défini votre date de naissance", "geburtsdatum auf",
+    "definindo sua data de nascimento", "definir a tua data de nascimento", "doğum tarihini", "mengatur tanggal lahir", "تعيين تاريخ ميلادك", "सेट कर रहे हैं", "дата рождения будет установлена", "নিজের জন্মদিন", "জন্মদিন",
 )
 
 AGE_PAGE_MARKERS: tuple[str, ...] = (
-    "how old are you", "quanti anni hai", "qué edad tienes", "quel âge avez-vous",
-    "wie alt bist du", "quantos anos você tem", "kaç yaşındasın", "berapa usia anda",
-    "كم عمرك", "আপনার বয়স কত", "сколько вам лет",
+    "how old are you", "quanti anni hai", "cuántos años tienes", "qué edad tienes", "introduce tu edad real", "quel âge avez-vous", "que idade tens",
+    "wie alt bist du", "quantos anos você tem", "kaç yaşındasın", "berapa usia anda", "berapakah usia anda", "masukkan usia anda yang sebenarnya",
+    "كم عمرك", "आपकी उम्र कितनी है", "আপনার বয়স কত", "আপনার বয়স কত", "আপনার আসল বয়স লিখুন", "আপনার আসল বয়স লিখুন", "сколько вам лет",
 )
 
 SMS_OPTION_MARKERS: tuple[str, ...] = (
     "send code via sms", "invia codice tramite sms", "invia il codice tramite sms",
     "invia codice via sms", "enviar código por sms", "envoyer le code par sms",
-    "code per sms senden", "enviar código via sms", "sms ile kod gönder",
-    "kirim kode melalui sms", "إرسال الرمز عبر sms", "sms-এর মাধ্যমে কোড",
+    "code per sms senden", "enviar código via sms", "kodu sms ile gönder", "sms ile kod gönder",
+    "kirim kode melalui sms", "إرسال الرمز عبر sms", "إرسال الرمز عبر رسالة sms", "إعادة إرسال الرمز في رسالة sms", "sms पर कोड भेजें", "sms पर फिर से कोड भेजें", "отправить код в sms", "повторно отправить код в sms", "এসএমএস-এর মাধ্যমে কোড পাঠান", "sms-এর মাধ্যমে কোড",
 )
 
 DIDNT_RECEIVE_MARKERS: tuple[str, ...] = (
     "didn't get the code", "didn't receive the code",
     "non ho ricevuto il codice", "non hai ricevuto il codice",
-    "no recibí el código", "je n'ai pas reçu le code", "ich habe keinen code erhalten",
-    "não recebi o código", "kodu almadım", "saya tidak menerima kode",
-    "لم أتلق الرمز", "কোড পাইনি",
+    "no recibí el código", "no he recibido el código", "je n'ai pas reçu le code", "ich habe den code nicht erhalten", "ich habe keinen code erhalten",
+    "não recebi o código", "kodu almadım", "saya tidak menerima kode", "saya tidak mendapatkan kode",
+    "لم أتلق الرمز", "لم أحصل على الرمز", "मुझे कोड नहीं मिला", "я не получил(-а) код", "я не получил код", "আমি কোড পাইনি", "কোডটি পাইনি", "কোড পাইনি",
 )
 
 RESEND_OPTION_MARKERS: tuple[str, ...] = (
     "resend code to sms", "resend confirmation code",
     "invia di nuovo il codice tramite sms", "invia nuovamente il codice tramite sms", "invia nuovamente il codice", "invia di nuovo il codice",
     "reenviar código por sms", "renvoyer le code par sms", "code erneut per sms senden",
-    "reenviar código via sms", "kodu sms ile tekrar gönder", "kirim ulang kode ke sms",
-    "إعادة إرسال الرمز", "কোড আবার পাঠান",
+    "reenviar código via sms", "reenviar código por sms", "kodu sms ile tekrar gönder", "kirim ulang kode ke sms",
+    "إعادة إرسال الرمز", "sms पर फिर से कोड भेजें", "повторно отправить код в sms", "এসএমএস-এ আবার কোড পাঠান", "কনফার্মেশন কোড আবার পাঠান", "কোড আবার পাঠান",
 )
 
 AGREE_PAGE_MARKERS: tuple[str, ...] = (
     "agree to facebook's terms", "accetta le condizioni e le normative", "accetta i termini e le normative di facebook",
-    "accetti i termini", "acepta las condiciones", "accepter les conditions",
+    "accetti i termini", "acepta las condiciones", "accepter les conditions", "conditions générales et les politiques", "politiques de facebook",
     "nutzungsbedingungen von facebook", "concorda com os termos",
-    "facebook'un koşullarını", "setujui ketentuan facebook",
+    "facebook'un koşullarını", "setujui ketentuan facebook", "setujui ketentuan dan kebijakan facebook", "শর্তাবলী ও নীতিমালার সাথে সম্মত হন",
 )
 
 NAME_ERR_MARKERS: tuple[str, ...] = (
     "name policies", "how short first names", "what's your first name", "what's your surname", "valid name",
     "normative sui nomi", "quanto possono essere brevi", "qual è il tuo nome", "qual è il tuo cognome",
     "políticas de nombres", "politique relative aux noms", "namensrichtlinien", "políticas de nomes",
+    "استخدام الاسم المستخدم في الحياة اليومية",
 )
 
 NUM_ERR_MARKERS: tuple[str, ...] = (
     "recently used to verify", "try a different number", "please enter a valid mobile number",
     "recentemente usato", "prova a usare un altro numero", "utilizzato di recente per verificare", "inserisci un numero di cellulare valido",
-    "se usó recientemente para verificar", "utilisé récemment pour vérifier",
+    "se ha usado hace poco", "usa un número distinto", "se usó recientemente para verificar", "intenta con otro número", "utilisé récemment pour vérifier", "utilisé pour vérifier un autre compte", "essayer un autre numéro",
+    "utilizado recentemente para verificar", "experimenta um número diferente",
     "kürzlich verwendet", "usado recentemente para verificar",
+    "সাম্প্রতিক ব্যবহৃত হয়েছে", "সাম্প্রতিক ব্যবহৃত হয়েছে", "অন্য নাম্বার চেষ্টা করুন", "অন্য নম্বর চেষ্টা করুন",
+    "doğrulamak için kullanıldı", "farklı bir numara dene",
+    "baru-baru ini digunakan untuk memverifikasi akun lain", "cobalah nomor yang lain",
+    "تم استخدام رقم الهاتف", "يرجى تجربة رقم مختلف", "अन्य नंबर का उपयोग करें", "किसी और खाते को सत्यापित करने के लिए किया गया था", "попробуйте другой номер", "связан с другим аккаунтом",
+)
+
+EMAIL_PAGE_MARKERS: tuple[str, ...] = (
+    "what's your email", "enter your email", "apa email anda", "email harus diisi",
+    "qual è il tuo indirizzo email", "cuál es tu correo", "adresse e-mail", "e-posta adresin nedir",
+)
+
+SIGNUP_MOBILE_BTN_MARKERS: tuple[str, ...] = (
+    "sign up with mobile", "use your mobile number", "daftar dengan nomor ponsel",
+    "iscriviti con il numero", "registrarte con tu número", "cep telefonu numaranla kaydol",
 )
 
 NOT_NOW_LABELS: tuple[str, ...] = (
-    "not now", "non ora", "ahora no", "pas maintenant", "jetzt nicht", "agora não", "şimdi değil", "nanti saja", "ليس الآن", "এখন না",
+    "not now", "non ora", "ahora no", "pas maintenant", "plus tard", "jetzt nicht", "agora não", "şimdi değil", "nanti saja", "lain kali", "ليس الآن", "अभी नहीं", "এখন নয়", "এখন নয়", "এখন না",
 )
 
 NEXT_LABELS: tuple[str, ...] = (
-    "next", "avanti", "siguiente", "suivant", "weiter", "avançar", "ileri", "berikutnya", "التالي", "পরবর্তী", "далее",
+    "next", "avanti", "siguiente", "suivant", "weiter", "seguinte", "avançar", "ileri", "berikutnya", "التالي", "आगे बढ़ें", "পরবর্তী", "далее",
 )
 
 CONTINUE_LABELS: tuple[str, ...] = (
-    "continue", "continua", "continuar", "continuer", "weiter", "devam et", "lanjutkan", "متابعة", "চালিয়ে যান", "продолжить",
+    "continue", "continua", "continuar", "continuer", "weiter", "devam et", "devam", "lanjutkan", "lanjut", "متابعة", "जारी रखें", "চালিয়ে যান", "продолжить",
 )
 
 ACTION_BTN_MARKERS: tuple[str, ...] = (
     "submit", "invia", "enviar", "envoyer", "senden", "gönder", "kirim",
-    "get started", "inizia", "empezar", "commencer", "los geht's", "começar",
+    "get started", "inizia", "empezar", "commencer", "démarrer", "los geht's", "começar", "başla", "mulai", "بدء الاستخدام", "शुरू करें", "начать", "শুরু করা যাক",
     "create new account", "crea nuovo account", "crear cuenta nueva", "créer un compte",
     "sign up", "iscriviti", "registrati", "regístrate", "s'inscrire", "registrieren", "cadastre-se", "kaydol", "daftar",
-    "i agree", "accetto", "acepto", "j'accepte", "ich stimme zu", "concordo", "kabul ediyorum", "saya setuju", "أوافق", "আমি সম্মত",
+    "i agree", "accetto", "acepto", "j'accepte", "j’accepte", "ich stimme zu", "concordo", "kabul ediyorum", "saya setuju", "أوافق", "मैं सहमत हूँ", "принимаю", "আমি সম্মত",
     "skip", "salta", "omitir", "ignorer", "überspringen", "pular", "atla", "lewati",
-    "accept", "accetta", "aceptar", "accepter", "akzeptieren", "aceitar", "kabul et", "terima",
+    "accept", "accetta", "aceptar", "accepter", "akzeptieren", "aceitar", "kabul et", "terima", "موافق", "сохранить",
 ) + NEXT_LABELS + CONTINUE_LABELS + NOT_NOW_LABELS
 
 EXCLUDE_BTN_MARKERS: tuple[str, ...] = (
     "log in", "login", "accedi", "iniciar sesión", "se connecter", "anmelden", "entrar", "giriş yap", "masuk", "লগ ইন",
     "already have", "hai già un account", "ya tienes una cuenta", "vous avez déjà",
     "cancel", "annulla", "cancelar", "annuler", "abbrechen", "iptal", "batal",
-    "find my account", "trova il mio account",
+    "find my account", "trova il mio account", "buscar mi cuenta", "chercher mon compte", "encontrar a minha conta", "hesabımı bul", "cari akun saya", "আমার অ্যাকাউন্টটি খুঁজে দিন", "বাতিল করুন",
+    "daftar dengan email", "sign up with email", "gunakan tanggal lahir",
 )
 
-GENDER_FEMALE_MARKERS: tuple[str, ...] = ("female", "donna", "mujer", "femme", "weiblich", "feminino", "kadın", "perempuan", "أنثى", "মহিলা")
-GENDER_MALE_MARKERS: tuple[str, ...] = ("male", "uomo", "hombre", "homme", "männlich", "masculino", "erkek", "laki-laki", "ذكر", "পুরুষ")
+GENDER_FEMALE_MARKERS: tuple[str, ...] = ("female", "donna", "mujer", "femme", "weiblich", "feminino", "kadın", "perempuan", "أنثى", "মহিলা", "महिला")
+GENDER_MALE_MARKERS: tuple[str, ...] = ("male", "uomo", "hombre", "homme", "männlich", "masculino", "erkek", "laki-laki", "ذكر", "পুরুষ", "पुरुष")
 
 REG_ENDPOINTS: dict[str, str] = {
-    "Web Signup (facebook.com/reg/?_rdr)": "https://www.facebook.com/reg/?_rdr",
-    "Facebook Lite (Mobile Virtual)": "https://m.facebook.com/reg/",
-    "Fb Create Web (V65+)": "v65://fb-create-web",
-    "Mobile Web (m.facebook.com/reg)": "https://m.facebook.com/reg/",
-    "Desktop Web (www.facebook.com/reg)": "https://www.facebook.com/reg/",
+    "Reg Auto OTP: m.facebook": "https://m.facebook.com/reg/",
+    "Reg Auto OTP: Official Facebook": "https://www.facebook.com/reg/",
 }
 
 MOBILE_USER_AGENTS: tuple[str, ...] = (
@@ -352,6 +397,7 @@ class FBCreateBrowserEngine:
         self.temp_dirs: list[str] = []
         self._lock = threading.Lock()
         self._last_screen_ts: dict[int, float] = {}
+        self._chromedriver_path: str | None = shutil.which("chromedriver") or shutil.which("chromedriver.exe")
 
     def create_driver(
         self,
@@ -365,6 +411,7 @@ class FBCreateBrowserEngine:
         screen_w: int = 1920,
         screen_h: int = 1080,
         mobile_virtual: bool = True,
+        user_agent_override: str = "",
     ) -> webdriver.Chrome:
         """Create an isolated, anti-detect Chrome WebDriver instance."""
         opts = Options()
@@ -375,8 +422,24 @@ class FBCreateBrowserEngine:
         if headless:
             opts.add_argument("--headless=new")
             opts.add_argument("--window-size=380,720" if mobile_virtual else "--window-size=1280,900")
+        else:
+            slot_idx = index % max(1, thread_count)
+            cols = max(1, thread_count) if thread_count <= 8 else max(4, (thread_count + 1) // 2)
+            rows = 1 if thread_count <= 8 else 2
+            top_h = max(360, int(screen_h * 0.54))
+            win_w = min(270, max(210, screen_w // cols))
+            win_h = max(320, top_h // rows)
+            win_x = (slot_idx % cols) * win_w
+            win_y = ((slot_idx // cols) % rows) * win_h
+            opts.add_argument("--app=about:blank")
+            if mobile_virtual:
+                opts.add_argument("--force-device-scale-factor=0.68")
+            opts.add_argument(f"--window-size={win_w},{win_h}")
+            opts.add_argument(f"--window-position={win_x},{win_y}")
 
-        if mobile_virtual:
+        if user_agent_override:
+            opts.add_argument(f"--user-agent={user_agent_override}")
+        elif mobile_virtual:
             opts.add_argument(f"--user-agent={random.choice(MOBILE_USER_AGENTS)}")
         elif headless:
             opts.add_argument(f"--user-agent={random.choice(DESKTOP_USER_AGENTS)}")
@@ -396,7 +459,8 @@ class FBCreateBrowserEngine:
         opts.add_argument("--disable-save-password-bubble")
         if not headless:
             opts.add_argument("--disable-gpu")
-        opts.add_argument(f"--lang={accept_lang.split(',')[0]}")
+        primary_lang = accept_lang.split(",")[0].strip() or "en-US"
+        opts.add_argument(f"--lang={primary_lang}")
         opts.add_experimental_option("excludeSwitches", ["enable-automation", "enable-logging"])
         opts.add_experimental_option("useAutomationExtension", False)
         opts.add_experimental_option(
@@ -406,6 +470,7 @@ class FBCreateBrowserEngine:
                 "profile.password_manager_enabled": False,
                 "profile.password_manager_leak_detection": False,
                 "autofill.profile_enabled": False,
+                "intl.accept_languages": accept_lang,
             },
         )
 
@@ -416,6 +481,7 @@ class FBCreateBrowserEngine:
                 self.temp_dirs.append(temp_dir)
             opts.add_argument(f"--user-data-dir={temp_dir}")
 
+        has_proxy_ext = False
         if proxy:
             host, port, user, pwd, scheme = _parse_proxy_parts(proxy)
             if user and pwd:
@@ -425,24 +491,62 @@ class FBCreateBrowserEngine:
                         self.temp_dirs.append(ext_dir)
                 ext_zip = _create_proxy_auth_extension(host, port, user, pwd, ext_dir)
                 opts.add_extension(ext_zip)
+                has_proxy_ext = True
             elif host and port:
                 opts.add_argument(f"--proxy-server={scheme}://{host}:{port}")
 
-        driver = webdriver.Chrome(options=opts)
+        if not has_proxy_ext:
+            opts.add_argument("--disable-extensions")
+
+        service = None
+        with self._lock:
+            cached_cd = self._chromedriver_path
+        if cached_cd and os.path.isfile(cached_cd):
+            service = Service(executable_path=cached_cd)
+
+        driver = webdriver.Chrome(service=service, options=opts) if service else webdriver.Chrome(options=opts)
+        if not cached_cd:
+            try:
+                cd_path = getattr(getattr(driver, "service", None), "path", None)
+                if cd_path and os.path.isfile(str(cd_path)):
+                    with self._lock:
+                        self._chromedriver_path = str(cd_path)
+            except Exception:
+                pass
         driver.set_page_load_timeout(120)
         if temp_dir:
             setattr(driver, "_qbrain_temp_dir", temp_dir)
 
         try:
+            is_ios = "iphone" in (user_agent_override or "").lower() or (mobile_virtual and random.random() < 0.35)
             cores = random.choice((4, 6, 8))
-            mem = random.choice((4, 8))
+            mem = random.choice((4, 6, 8))
+            vw, vh = random.choice(((390, 844), (393, 852))) if is_ios else random.choice(((360, 800), (412, 915), (384, 854)))
+            plat = "iPhone" if is_ios else "Linux armv8l"
+            gl_vendor = "Apple Inc." if is_ios else random.choice(("Qualcomm", "ARM"))
+            gl_rend = "Apple GPU" if is_ios else random.choice(("Adreno (TM) 740", "Adreno (TM) 730", "Mali-G715"))
+            sess_mac = ":".join(f"{random.randint(0, 255):02x}" for _ in range(6))
+            sess_imei = "".join(str(random.randint(0, 9)) for _ in range(15))
+            sess_dev_id = secrets.token_hex(8)
+            primary_lang = accept_lang.split(",")[0].strip() or "en-US"
+            base_lang = primary_lang.split("-")[0]
             driver.execute_cdp_cmd(
                 "Page.addScriptToEvaluateOnNewDocument",
                 {
                     "source": (
                         "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
+                        f"Object.defineProperty(navigator, 'platform', {{get: () => '{plat}'}});"
                         f"Object.defineProperty(navigator, 'hardwareConcurrency', {{get: () => {cores}}});"
                         f"Object.defineProperty(navigator, 'deviceMemory', {{get: () => {mem}}});"
+                        f"Object.defineProperty(navigator, 'language', {{get: () => '{primary_lang}'}});"
+                        f"Object.defineProperty(navigator, 'languages', {{get: () => ['{primary_lang}', '{base_lang}']}});"
+                        f"window.__qbrain_hw = {{mac:'{sess_mac}',imei:'{sess_imei}',devId:'{sess_dev_id}'}};"
+                        "const _getParam = WebGLRenderingContext.prototype.getParameter;"
+                        "WebGLRenderingContext.prototype.getParameter = function(p) {"
+                        f"  if (p === 37445) return '{gl_vendor}';"
+                        f"  if (p === 37446) return '{gl_rend}';"
+                        "  return _getParam.apply(this, arguments);"
+                        "};"
                     )
                 },
             )
@@ -450,8 +554,8 @@ class FBCreateBrowserEngine:
                 driver.execute_cdp_cmd(
                     "Emulation.setDeviceMetricsOverride",
                     {
-                        "width": 360,
-                        "height": 640,
+                        "width": vw,
+                        "height": vh,
                         "deviceScaleFactor": 2,
                         "mobile": True,
                     },
@@ -487,6 +591,10 @@ class FBCreateBrowserEngine:
             shutil.rmtree(d, ignore_errors=True)
 
     @staticmethod
+    def _norm_text(text: str) -> str:
+        return text.replace("\u2019", "'").replace("\u2018", "'").replace("\u00a0", " ").lower().replace("\u0307", "").strip()
+
+    @staticmethod
     def _click_safe(driver: webdriver.Chrome, element) -> None:
         try:
             driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", element)
@@ -510,8 +618,22 @@ class FBCreateBrowserEngine:
             "allow all cookies", "accept all", "allow essential and optional cookies",
             "consenti tutti i cookie", "accetta tutti", "permitir todas las cookies",
             "autoriser tous les cookies", "alle cookies erlauben", "permitir todos os cookies",
+            "সব কুকির অনুমতি দিন", "izinkan semua cookie", "tüm çerezlere izin ver",
+            "सभी कुकीज़ के लिए परमिशन दें", "السماح بكل ملفات تعريف الارتباط", "разрешить все файлы cookie",
         )
         try:
+            for css in (
+                "[data-cookiebanner='accept_button']",
+                "[data-testid='cookie-policy-manage-dialog-accept-button']",
+            ):
+                for btn in driver.find_elements(By.CSS_SELECTOR, css):
+                    try:
+                        if btn.is_displayed():
+                            self._click_safe(driver, btn)
+                            time.sleep(0.15)
+                            return
+                    except Exception:
+                        pass
             for btn in driver.find_elements(By.XPATH, "//button | //div[@role='button']"):
                 try:
                     if not btn.is_displayed():
@@ -574,7 +696,7 @@ class FBCreateBrowserEngine:
             try:
                 if not el.is_displayed():
                     continue
-                txt = (el.text or el.get_attribute("value") or el.get_attribute("aria-label") or "").strip().lower()
+                txt = self._norm_text(el.text or el.get_attribute("value") or el.get_attribute("aria-label") or "")
                 if not txt:
                     continue
                 if exclude and any(ex in txt for ex in exclude):
@@ -605,7 +727,7 @@ class FBCreateBrowserEngine:
                 break
             try:
                 cur_u = driver.current_url.lower()
-                body_l = driver.find_element(By.TAG_NAME, "body").text.lower()
+                body_l = self._norm_text(driver.find_element(By.TAG_NAME, "body").text)
                 if "checkpoint" in cur_u or any(m in body_l for m in block_markers):
                     return resent, True
                 if any(rm in body_l for rm in RESEND_STOP_MARKERS):
@@ -640,8 +762,8 @@ class FBCreateBrowserEngine:
                         resend_opt = self._find_by_text_markers(
                             driver,
                             "//button | //div[@role='button'] | //*[@role='menuitem']",
-                            ("sms",),
-                            exclude=("whatsapp", "email", "e-mail", "enter the", "inserisci"),
+                            ("sms", "এসএমএস"),
+                            exclude=("whatsapp", "email", "e-mail", "ইমেইল", "enter the", "inserisci", "লিখুন"),
                         )
                     if resend_opt is not None or stop_event.is_set():
                         break
@@ -665,7 +787,7 @@ class FBCreateBrowserEngine:
             # Check immediately if Facebook returned a resend error/toast banner
             time.sleep(0.8)
             try:
-                body_after = driver.find_element(By.TAG_NAME, "body").text.lower()
+                body_after = self._norm_text(driver.find_element(By.TAG_NAME, "body").text)
                 if any(rm in body_after for rm in RESEND_STOP_MARKERS):
                     break
             except WebDriverException:
@@ -757,7 +879,7 @@ class FBCreateBrowserEngine:
             time.sleep(1.0)
             try:
                 cur_u = driver.current_url.lower()
-                body_l = driver.find_element(By.TAG_NAME, "body").text.lower()
+                body_l = self._norm_text(driver.find_element(By.TAG_NAME, "body").text)
             except WebDriverException:
                 continue
 
@@ -825,9 +947,8 @@ class FBCreateBrowserEngine:
         Returns (status, detail, otp_sent, password_used, uid, cookie_str).
         """
         formatted, _ = detect_geo_locale_from_number(number)
-        self._emit_screen(driver, on_screen_update, device_index, number, "Opening Signup...")
         driver.get(reg_url)
-        time.sleep(0.35)
+        time.sleep(0.25)
         self._dismiss_cookie_consent(driver)
         self._emit_screen(driver, on_screen_update, device_index, number, "Filling Form...")
 
@@ -839,7 +960,7 @@ class FBCreateBrowserEngine:
         b_month_str = str(b_month_idx)
         b_month_name = MONTH_NAMES[b_month_idx - 1]
         b_year = str(random.randint(1995, 2005))
-        age_val = str(random.randint(25, 50))
+        age_val = str(random.randint(25, 45))
         gender_choice = random.choice(("Male", "Female"))
 
         confirm_markers = CONFIRM_MARKERS
@@ -872,30 +993,98 @@ class FBCreateBrowserEngine:
                     else:
                         loading_start_ts = 0.0
 
-                    if time.time() - last_activity_ts > 35.0:
+                    if time.time() - last_activity_ts > 180.0:
                         break
 
                     self._dismiss_cookie_consent(driver)
                     cur_u = driver.current_url.lower()
                     try:
-                        body_l = driver.find_element(By.TAG_NAME, "body").text.lower()
+                        body_l = self._norm_text(driver.find_element(By.TAG_NAME, "body").text)
                     except WebDriverException:
                         time.sleep(0.2)
                         continue
 
+                    try:
+                        if driver.execute_script("return document.readyState") != "complete" or len(body_l) < 12:
+                            last_activity_ts = time.time()
+                    except Exception:
+                        pass
                     sig = f"{cur_u}|{body_l[:150]}"
                     if sig != last_sig:
                         last_sig = sig
                         last_activity_ts = time.time()
 
-                    # Handle "Confirm your mobile number" -> select "Send code via SMS" & click Continue (any language)
+                    # Universal block-toast check after clicking I Agree (any language)
+                    if last_agree_ts > 0 and (time.time() - last_agree_ts >= 0.4):
+                        for al in driver.find_elements(By.CSS_SELECTOR, "[role='alert'], [role='status']"):
+                            try:
+                                if al.is_displayed():
+                                    al_txt = (al.text or "").strip()
+                                    if len(al_txt) >= 6:
+                                        return ("BLOCKED", f"Blocked after I Agree: {al_txt[:80]}", False, pw, "", "")
+                            except Exception:
+                                pass
+
+                    # Handle "Confirm your mobile number" -> MUST select "Send code via SMS" BEFORE clicking Continue (any language)
                     if any(sm in body_l for sm in SMS_OPTION_MARKERS) and not any(cm in body_l for cm in confirm_markers):
-                        sms_opt = self._find_by_text_markers(
-                            driver, "//*[@role='radio'] | //label | //div[@role='button']", SMS_OPTION_MARKERS
+                        radios_sms = [
+                            r
+                            for r in driver.find_elements(By.CSS_SELECTOR, "input[type='radio'], [role='radio']")
+                            if r.is_displayed()
+                        ]
+                        sms_row = self._find_by_text_markers(
+                            driver,
+                            "//*[@role='radio' or @role='button' or @tabindex='0' or self::label]",
+                            SMS_OPTION_MARKERS,
+                            exclude=("whatsapp", "email", "e-mail"),
                         )
-                        if sms_opt is not None:
-                            self._click_safe(driver, sms_opt)
-                            time.sleep(0.4)
+                        if sms_row is None:
+                            sms_span = self._find_by_text_markers(
+                                driver,
+                                "//span | //div",
+                                SMS_OPTION_MARKERS,
+                                exclude=("whatsapp", "email", "e-mail", "carrier", "operador", "চার্জ"),
+                            )
+                            if sms_span is not None:
+                                try:
+                                    sms_row = sms_span.find_element(
+                                        By.XPATH,
+                                        "./ancestor::*[@role='radio' or @role='button' or @tabindex='0' or self::label][1]",
+                                    )
+                                except Exception:
+                                    sms_row = sms_span
+
+                        target_sms = radios_sms[1] if len(radios_sms) >= 2 else sms_row
+                        if target_sms is None:
+                            time.sleep(0.25)
+                            continue
+
+                        self._click_safe(driver, target_sms)
+                        time.sleep(0.4)
+                        if sms_row is not None and sms_row is not target_sms:
+                            try:
+                                is_sel = target_sms.is_selected() or (target_sms.get_attribute("aria-checked") or "").lower() == "true"
+                            except Exception:
+                                is_sel = False
+                            if not is_sel:
+                                self._click_safe(driver, sms_row)
+                                time.sleep(0.4)
+
+                        if len(radios_sms) >= 2:
+                            try:
+                                r0 = radios_sms[0]
+                                r1 = radios_sms[1]
+                                r0_chk = r0.is_selected() or (r0.get_attribute("aria-checked") or "").lower() == "true"
+                                r1_chk = r1.is_selected() or (r1.get_attribute("aria-checked") or "").lower() == "true"
+                                if r0_chk and not r1_chk:
+                                    # Try clicking parent container of SMS text if radio still on WhatsApp
+                                    if sms_row is not None:
+                                        self._click_safe(driver, sms_row)
+                                    time.sleep(0.3)
+                                    continue
+                            except Exception:
+                                pass
+
                         cont_btn = self._find_by_text_markers(
                             driver, "//button | //div[@role='button']", CONTINUE_LABELS + NEXT_LABELS
                         )
@@ -903,7 +1092,7 @@ class FBCreateBrowserEngine:
                             self._click_safe(driver, cont_btn)
                             last_next_ts = time.time()
                             time.sleep(0.6)
-                            continue
+                        continue
 
                     if "/confirmemail.php" in cur_u or any(m in body_l for m in confirm_markers):
                         self._emit_screen(driver, on_screen_update, device_index, number, "OTP Sent!", force=True)
@@ -968,7 +1157,7 @@ class FBCreateBrowserEngine:
                     # Handle "You're setting your date of birth to ..." OK popup (any language)
                     if any(dp in body_l for dp in DOB_POPUP_MARKERS):
                         ok_btn = self._find_by_text_markers(
-                            driver, "//button | //div[@role='button']", ("ok",)
+                            driver, "//button | //div[@role='button']", ("ok", "ок", "ঠিক আছে", "aceptar", "tamam", "موافق", "ठीक")
                         )
                         if ok_btn is not None:
                             self._click_safe(driver, ok_btn)
@@ -976,23 +1165,39 @@ class FBCreateBrowserEngine:
                             time.sleep(0.5)
                             continue
 
-                    # Handle "How old are you?" single-input screen (25 - 50) (any language)
+                    # Handle "How old are you?" single-input screen (25 - 45) (any language)
                     if any(ap in body_l for ap in AGE_PAGE_MARKERS):
                         age_el = self._find_first_visible(
                             driver,
                             [
-                                (By.XPATH, "//input[@aria-label='Age' or @placeholder='Age' or @aria-label='Età']"),
-                                (By.CSS_SELECTOR, "input[type='text'], input[type='number'], input[type='tel']"),
+                                (By.XPATH, "//input[@aria-label='Age' or @placeholder='Age' or @aria-label='Età' or @aria-label='Edad' or @aria-label='Âge']"),
+                                (By.CSS_SELECTOR, "input:not([type='hidden']):not([type='radio']):not([type='checkbox']):not([type='submit'])"),
                             ],
                         )
-                        if age_el is not None and not (age_el.get_attribute("value") or "").strip():
+                        if age_el is None:
+                            time.sleep(0.2)
+                            continue
+                        if not (age_el.get_attribute("value") or "").strip():
                             self._human_type(age_el, age_val)
-                            time.sleep(0.15)
+                            time.sleep(0.2)
+                        if not (age_el.get_attribute("value") or "").strip():
+                            continue
                         next_btn = self._find_by_text_markers(
                             driver, "//button | //div[@role='button']", NEXT_LABELS + CONTINUE_LABELS
                         )
                         if next_btn is not None:
                             self._click_safe(driver, next_btn)
+                            last_next_ts = time.time()
+                            time.sleep(0.5)
+                            continue
+
+                    # Handle Email-only screen ("Apa email Anda?" / "What's your email?") -> switch to mobile signup
+                    if any(ep in body_l for ep in EMAIL_PAGE_MARKERS):
+                        mob_switch_btn = self._find_by_text_markers(
+                            driver, "//button | //div[@role='button'] | //a[@role='button']", SIGNUP_MOBILE_BTN_MARKERS
+                        )
+                        if mob_switch_btn is not None:
+                            self._click_safe(driver, mob_switch_btn)
                             last_next_ts = time.time()
                             time.sleep(0.5)
                             continue
@@ -1053,8 +1258,43 @@ class FBCreateBrowserEngine:
                         ),
                     ]
 
-                    # Handle red mobile number error ("recently used to verify", "try a different number") -> swap in same browser
-                    if any(ne in body_l for ne in NUM_ERR_MARKERS) and (time.time() - last_num_retry_ts >= 1.5):
+                    # Handle red mobile number error ("recently used to verify", "try a different number", or red border / aria-invalid) -> swap in same browser
+                    num_has_err = any(ne in body_l for ne in NUM_ERR_MARKERS)
+                    if not num_has_err and (time.time() - last_num_retry_ts >= 1.5):
+                        chk_el = self._find_first_visible(
+                            driver,
+                            [
+                                (By.CSS_SELECTOR, "input[name='reg_email__']"),
+                                (By.CSS_SELECTOR, "input[type='tel']"),
+                                (By.CSS_SELECTOR, "input[autocomplete='tel']"),
+                                (By.XPATH, "//input[contains(translate(@aria-label,'MOBILEPHONENUMER','mobilephonenumer'),'mobile') or contains(translate(@aria-label,'MOBILEPHONENUMER','mobilephonenumer'),'phone') or contains(translate(@aria-label,'MOBILEPHONENUMER','mobilephonenumer'),'num') or contains(@aria-label,'মোবাইল') or contains(@aria-label,'নম্বর')]"),
+                            ],
+                        )
+                        if chk_el is None and is_single_form and len(visible_inputs) >= 3:
+                            chk_el = visible_inputs[2]
+                        if chk_el is not None:
+                            try:
+                                if (chk_el.get_attribute("aria-invalid") or "").lower() == "true":
+                                    num_has_err = True
+                                else:
+                                    num_has_err = bool(driver.execute_script(
+                                        """
+                                        var el = arguments[0];
+                                        var nodes = [el, el.parentElement, el.parentElement ? el.parentElement.parentElement : null];
+                                        for (var i = 0; i < nodes.length; i++) {
+                                            if (!nodes[i]) continue;
+                                            var bc = getComputedStyle(nodes[i]).borderColor || '';
+                                            var m = bc.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/);
+                                            if (m && parseInt(m[1]) > 160 && parseInt(m[2]) < 100 && parseInt(m[3]) < 100) return true;
+                                        }
+                                        return false;
+                                        """,
+                                        chk_el,
+                                    ))
+                            except Exception:
+                                pass
+
+                    if num_has_err and (time.time() - last_num_retry_ts >= 1.5):
                         last_num_retry_ts = time.time()
                         if next_number_provider is not None:
                             new_num = next_number_provider(number, "Number recently used / invalid")
@@ -1067,9 +1307,12 @@ class FBCreateBrowserEngine:
                                 [
                                     (By.CSS_SELECTOR, "input[name='reg_email__']"),
                                     (By.CSS_SELECTOR, "input[type='tel']"),
-                                    (By.XPATH, "//input[@type='text']"),
+                                    (By.CSS_SELECTOR, "input[autocomplete='tel']"),
+                                    (By.XPATH, "//input[contains(translate(@aria-label,'MOBILEPHONENUMER','mobilephonenumer'),'mobile') or contains(translate(@aria-label,'MOBILEPHONENUMER','mobilephonenumer'),'phone') or contains(translate(@aria-label,'MOBILEPHONENUMER','mobilephonenumer'),'num') or contains(@aria-label,'মোবাইল') or contains(@aria-label,'নম্বর')]"),
                                 ],
                             )
+                            if mob_el is None and is_single_form and len(visible_inputs) >= 3:
+                                mob_el = visible_inputs[2]
                             if mob_el is not None:
                                 self._human_type(mob_el, formatted)
                                 last_activity_ts = time.time()
@@ -1112,9 +1355,13 @@ class FBCreateBrowserEngine:
                             if itype == "password" or "password" in body_l or "passwort" in body_l or "mot de passe" in body_l or "contraseña" in body_l:
                                 self._human_type(only_el, pw)
                                 did_fill = True
-                            elif itype == "tel" or any(kw in body_l for kw in ("mobile number", "phone number", "numero di cellulare", "numero di telefono", "número de teléfono", "numéro de téléphone", "handynummer", "telefon numarası")):
+                            elif ("confirm" not in cur_u) and (itype == "tel" or any(kw in body_l for kw in ("mobile number", "phone number", "numero di cellulare", "numero di telefono", "número de teléfono", "número de telemóvel", "numéro de téléphone", "handynummer", "telefon numarası", "মোবাইল নম্বর", "ফোন নম্বর"))):
                                 self._human_type(only_el, formatted)
                                 did_fill = True
+                            elif any(kw in body_l for kw in ("dd/mm/aaaa", "dd/mm/yyyy", "gg/aa/yyyy", "data de nascimento", "doğum günü", "doğum tarihin", "date of birth", "fecha de nacimiento", "date de naissance", "geburtsdatum")):
+                                self._human_type(only_el, f"{int(b_day):02d}/{b_month_idx:02d}/{b_year}")
+                                did_fill = True
+                                dob_done = True
 
                     # Date of birth: try native <select> first, then custom dropdowns (1995-2005)
                     if not dob_done:
@@ -1160,9 +1407,11 @@ class FBCreateBrowserEngine:
                                 [b_month_name, b_month_name[:3], b_month_str],
                             )
                             if not m_ok and len(combos) >= 3:
-                                self._click_safe(driver, combos[1])
-                                time.sleep(0.3)
                                 opts_m = [o for o in driver.find_elements(By.XPATH, "//*[@role='option'] | //*[@role='menuitem']") if o.is_displayed()]
+                                if not opts_m:
+                                    self._click_safe(driver, combos[1])
+                                    time.sleep(0.35)
+                                    opts_m = [o for o in driver.find_elements(By.XPATH, "//*[@role='option'] | //*[@role='menuitem']") if o.is_displayed()]
                                 if len(opts_m) >= b_month_idx:
                                     self._click_safe(driver, opts_m[b_month_idx - 1])
                                     m_ok = True
@@ -1236,10 +1485,14 @@ class FBCreateBrowserEngine:
                     on_agree_page = any(ag in body_l for ag in AGREE_PAGE_MARKERS)
                     agree_has_text = False
                     if on_agree_page:
+                        try:
+                            driver.execute_script("window.scrollBy(0, 140);")
+                        except Exception:
+                            pass
                         for b_chk in driver.find_elements(By.XPATH, "//button | //div[@role='button']"):
                             try:
                                 if b_chk.is_displayed() and any(
-                                    ag_btn in (b_chk.text or "").strip().lower()
+                                    ag_btn in self._norm_text(b_chk.text or "")
                                     for ag_btn in ("i agree", "accetto", "acepto", "j'accepte", "ich stimme zu", "concordo", "kabul ediyorum", "saya setuju", "أوافق", "আমি সম্মত")
                                 ):
                                     agree_has_text = True
@@ -1247,7 +1500,7 @@ class FBCreateBrowserEngine:
                             except StaleElementReferenceException:
                                 continue
                     is_waiting_agree = on_agree_page and (
-                        (last_agree_ts > 0.0 and time.time() - last_agree_ts < 45.0)
+                        (last_agree_ts > 0.0 and time.time() - last_agree_ts < 120.0)
                         or (not agree_has_text)
                     )
                     if is_waiting_agree:
@@ -1260,7 +1513,7 @@ class FBCreateBrowserEngine:
                             try:
                                 if not btn.is_displayed():
                                     continue
-                                lbl = (btn.text or btn.get_attribute("value") or btn.get_attribute("aria-label") or "").strip().lower()
+                                lbl = self._norm_text(btn.text or btn.get_attribute("value") or btn.get_attribute("aria-label") or "")
                                 is_websubmit = (btn.get_attribute("name") or "").lower() == "websubmit"
                                 if (
                                     (is_websubmit or any(k in lbl for k in ACTION_BTN_MARKERS))
@@ -1268,7 +1521,7 @@ class FBCreateBrowserEngine:
                                 ):
                                     self._click_safe(driver, btn)
                                     last_next_ts = time.time()
-                                    if any(ag_b in lbl for ag_b in ("i agree", "accetto", "acepto", "j'accepte", "ich stimme zu", "concordo")):
+                                    if any(ag_b in lbl for ag_b in ("i agree", "accetto", "acepto", "j'accepte", "j’accepte", "ich stimme zu", "concordo", "kabul ediyorum", "saya setuju", "أوافق", "আমি সম্মত")):
                                         last_agree_ts = time.time()
                                     last_activity_ts = time.time()
                                     time.sleep(0.35)

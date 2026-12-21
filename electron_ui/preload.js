@@ -1,0 +1,13 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("qbrainAPI", {
+  startAutomation: (cfg) => ipcRenderer.send("start-automation", cfg),
+  stopAutomation: () => ipcRenderer.send("stop-automation"),
+  onEvent: (cb) => ipcRenderer.on("engine-event", (_ev, data) => cb(data)),
+  loadSavedNumbers: () => ipcRenderer.invoke("load-saved-numbers"),
+  isAdminRepo: () => ipcRenderer.invoke("is-admin-repo"),
+  saveNumbers: (txt) => ipcRenderer.send("save-numbers", txt),
+  importTxtFile: () => ipcRenderer.invoke("import-txt-file"),
+  checkUpdateNow: () => ipcRenderer.send("check-update-now"),
+  publishUpdate: () => ipcRenderer.send("publish-update"),
+});
