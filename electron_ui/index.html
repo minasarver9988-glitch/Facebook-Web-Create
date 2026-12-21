@@ -246,7 +246,7 @@
     </div>
     <div class="cfg-row"><span>Nexor API</span><input type="text" id="nexorKey" value="EPmEZkGvYD7KnR3TzC3hTwFDnVfPSCf3J0APh4Bzeu4hxYGV" /></div>
     <div class="cfg-row"><span>Virtual Mobile</span><button class="btn-3d" id="virtualMobBtn" data-on="1" style="padding:3px 12px;font-size:11px;min-width:54px;">ON</button></div>
-    <div class="cfg-row"><span>Headless</span><button class="btn-3d" id="headlessBtn" data-on="0" style="padding:3px 12px;font-size:11px;min-width:54px;background:#1E293B;border-color:#475569;">OFF</button></div>
+    <div class="cfg-row"><span>Headless</span><button class="btn-3d" id="headlessBtn" data-on="1" style="padding:3px 12px;font-size:11px;min-width:54px;">ON</button></div>
     <div class="cfg-row"><span>Auto Confirm OTP</span><button class="btn-3d" id="autoOtpBtn" data-on="1" style="padding:3px 12px;font-size:11px;min-width:54px;">ON</button></div>
     <div class="panel-title" style="margin-top:8px;">Phone Numbers</div>
     <div style="display:flex;gap:4px;margin-bottom:4px;">
@@ -458,7 +458,7 @@
       nexor_api_key: document.getElementById('nexorKey').value,
       auto_confirm_otp: document.getElementById('autoOtpBtn').dataset.on === '1',
       virtual_mobile: document.getElementById('virtualMobBtn').dataset.on === '1',
-      headless: document.getElementById('headlessBtn').dataset.on === '1',
+      headless: document.getElementById('headlessBtn').dataset.on !== '1',
     });
   };
   document.getElementById('stopBtn').onclick = () => {
