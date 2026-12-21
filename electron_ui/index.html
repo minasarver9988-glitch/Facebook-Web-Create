@@ -387,6 +387,22 @@
 
   window.qbrainAPI.onEvent((ev) => {
     if (ev.type === 'log') logLine(ev.text, ev.level);
+    else if (ev.type === 'update-available') {
+      const ub = document.getElementById('updBtn');
+      ub.style.background = '#DC2626';
+      ub.style.borderColor = '#FCA5A5';
+      ub.textContent = `Update Now (${ev.version})`;
+      logLine(`New update available: ${ev.version} — click Update Now!`, 'WARN');
+    } else if (ev.type === 'whats-new') {
+      const pop = document.createElement('div');
+      pop.style.cssText = 'position:fixed;inset:0;z-index:99;background:rgba(2,2,6,0.75);display:flex;align-items:center;justify-content:center;';
+      pop.innerHTML = `<div class="glass" style="padding:20px;max-width:420px;background:#080A12;border-color:#4FD1C5;">
+        <h3 style="color:#4FD1C5;margin-bottom:8px;">Updated to ${ev.version || 'Latest'}!</h3>
+        <p style="font-size:12.5px;color:#E2E8F0;line-height:1.5;margin-bottom:14px;">${ev.notes || 'All new features & fixes applied.'}</p>
+        <button class="btn-3d" onclick="this.closest('div').parentElement.remove()">OK</button>
+      </div>`;
+      document.body.appendChild(pop);
+    }
     else if (ev.type === 'progress') {
       const pid = 'prog-' + String(ev.number).replace(/\W+/g, '');
       let tr = document.getElementById(pid);

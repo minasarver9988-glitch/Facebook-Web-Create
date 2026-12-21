@@ -69,33 +69,58 @@ function createWindow() {
   mainWin.loadFile(path.join(__dirname, "index.html"));
 }
 
-function checkAutoUpdate() {
+function checkAutoUpdate(applyNow = false) {
   const rootDir = path.join(__dirname, "..");
   const venvPy = path.join(rootDir, ".venv", "Scripts", "python.exe");
   const pyExe = fs.existsSync(venvPy) ? venvPy : "python";
   const code = [
-    "import updater, json",
+    "import updater, json, urllib.request",
     "has_upd, rv, files = updater.check_for_update()",
-    "if has_upd:",
-    "    ok = updater.apply_update(files)",
-    "    print('UPDATED' if ok else 'FAIL')",
+    `apply_now = ${applyNow ? "True" : "False"}`,
+    "if not has_upd:",
+    "    print('UP_TO_DATE:' + str(rv))",
+    "elif not apply_now:",
+    "    print('AVAILABLE:' + str(rv))",
     "else:",
-    "    print('UP_TO_DATE')",
+    "    ok = updater.apply_update(files)",
+    "    if ok:",
+    "        try:",
+    "            d = json.load(open('version.json', encoding='utf-8'))",
+    "            open('.just_updated.json', 'w', encoding='utf-8').write(json.dumps({'version': d.get('version', rv), 'notes': d.get('notes', 'Latest features & fixes')}))",
+    "        except Exception: pass",
+    "    print('UPDATED' if ok else 'FAIL')",
   ].join("\n");
   const up = spawn(pyExe, ["-c", code], { cwd: rootDir });
   let out = "";
   up.stdout.on("data", (d) => { out += d.toString(); });
   up.on("close", () => {
-    if (out.includes("UPDATED")) {
+    const txt = out.trim();
+    if (txt.includes("UPDATED")) {
       app.relaunch();
       app.exit(0);
+    } else if (txt.startsWith("AVAILABLE:") && mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send("engine-event", { type: "update-available", version: txt.split(":")[1] || "" });
+    } else if (applyNow && mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send("engine-event", { type: "log", level: "INFO", text: "[Update] Already up to date." });
     }
   });
 }
 
 app.whenReady().then(() => {
   createWindow();
-  setTimeout(checkAutoUpdate, 1500);
+  setTimeout(() => {
+    const flag = path.join(__dirname, "..", ".just_updated.json");
+    if (fs.existsSync(flag)) {
+      try {
+        const info = JSON.parse(fs.readFileSync(flag, "utf8"));
+        fs.unlinkSync(flag);
+        if (mainWin && !mainWin.isDestroyed()) {
+          mainWin.webContents.send("engine-event", { type: "whats-new", ...info });
+        }
+      } catch {}
+    }
+    checkAutoUpdate(false);
+  }, 1500);
 });
 app.on("window-all-closed", () => {
   killTree();
@@ -198,7 +223,7 @@ ipcMain.on("stop-automation", () => {
 });
 
 ipcMain.on("check-update-now", () => {
-  checkAutoUpdate();
+  checkAutoUpdate(true);
 });
 
 ipcMain.on("publish-update", () => {
