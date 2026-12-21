@@ -1,6 +1,6 @@
 {
-  "version": "1.1.1",
-  "notes": "Headless ON/OFF toggle, OTP SEND counter, Update Now red alert & What's New popup",
+  "version": "1.1.2",
+  "notes": "Live Results full-width view, Activity Logs removed, System logs in Live Results & What's New popup",
   "files": [
     "main.py",
     "fb_create_engine.py",
