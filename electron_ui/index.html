@@ -104,7 +104,7 @@
     z-index: 2;
     flex: 1;
     display: grid;
-    grid-template-columns: 270px 1fr 390px;
+    grid-template-columns: 270px 1fr;
     gap: 10px;
     padding: 10px;
     min-height: 0;
@@ -259,16 +259,6 @@
   </div>
 
   <div class="panel glass">
-    <div class="panel-title">Live Results</div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Number</th><th>Status</th><th>Detail</th></tr></thead>
-        <tbody id="resBody"></tbody>
-      </table>
-    </div>
-  </div>
-
-  <div class="panel glass">
     <div class="panel-title">Realtime Stats</div>
     <div class="stats-row">
       <div class="stat-3d"><span>Stock</span><b id="stStock" style="color:#38BDF8">0</b></div>
@@ -277,8 +267,13 @@
       <div class="stat-3d"><span>Blocked</span><b id="stBlk" style="color:#F87171">0</b></div>
       <div class="stat-3d"><span>Err</span><b id="stErr" style="color:#FACC15">0</b></div>
     </div>
-    <div class="panel-title">Activity Logs <button class="btn-3d" style="padding:2px 8px;font-size:10px;" onclick="document.getElementById('logBox').innerHTML=''">Clear</button></div>
-    <div id="logBox" class="log-box"></div>
+    <div class="panel-title">Live Results</div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Number</th><th>Status</th><th>Detail</th></tr></thead>
+        <tbody id="resBody"></tbody>
+      </table>
+    </div>
   </div>
 </div>
 
@@ -376,11 +371,12 @@
 
   let total = 0, otp = 0, blk = 0, err = 0;
   function logLine(text, level = 'INFO') {
+    const box = document.getElementById('logBox');
+    if (!box) return;
     const div = document.createElement('div');
     div.textContent = `[${new Date().toLocaleTimeString()}] [${level}] ${text}`;
     if (level === 'ERR') div.style.color = '#F87171';
     else if (level === 'WARN') div.style.color = '#FACC15';
-    const box = document.getElementById('logBox');
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;
   }
