@@ -371,14 +371,12 @@
 
   let total = 0, otp = 0, blk = 0, err = 0;
   function logLine(text, level = 'INFO') {
-    const box = document.getElementById('logBox');
-    if (!box) return;
-    const div = document.createElement('div');
-    div.textContent = `[${new Date().toLocaleTimeString()}] [${level}] ${text}`;
-    if (level === 'ERR') div.style.color = '#F87171';
-    else if (level === 'WARN') div.style.color = '#FACC15';
-    box.appendChild(div);
-    box.scrollTop = box.scrollHeight;
+    const body = document.getElementById('resBody');
+    if (!body) return;
+    const tr = document.createElement('tr');
+    const cls = level === 'ERR' ? 'st-err' : (level === 'WARN' ? 'st-warn' : 'st-ok');
+    tr.innerHTML = `<td style="color:#94A3B8">SYSTEM</td><td class="${cls}">${level}</td><td>${text}</td>`;
+    body.prepend(tr);
   }
 
   window.qbrainAPI.onEvent((ev) => {
