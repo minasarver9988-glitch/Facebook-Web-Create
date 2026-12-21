@@ -273,7 +273,7 @@
     <div class="stats-row">
       <div class="stat-3d"><span>Stock</span><b id="stStock" style="color:#38BDF8">0</b></div>
       <div class="stat-3d"><span>Total</span><b id="stTotal" style="color:#4FD1C5">0</b></div>
-      <div class="stat-3d"><span>OTP</span><b id="stOtp" style="color:#4ADE80">0</b></div>
+      <div class="stat-3d"><span>OTP SEND</span><b id="stOtp" style="color:#4ADE80">0</b></div>
       <div class="stat-3d"><span>Blocked</span><b id="stBlk" style="color:#F87171">0</b></div>
       <div class="stat-3d"><span>Err</span><b id="stErr" style="color:#FACC15">0</b></div>
     </div>
@@ -404,7 +404,7 @@
       const rem = numBox.value.split(/\r?\n/).map(s => s.trim()).filter(s => s && s !== String(ev.number).trim());
       numBox.value = rem.join('\n');
       updateCount(true);
-      if (ev.status === 'APPROVED' || ev.status === 'FOUND') otp++;
+      if (ev.status === 'APPROVED' || ev.status === 'FOUND' || (ev.detail && ev.detail.toLowerCase().includes('otp sent'))) otp++;
       else if (ev.status === 'BLOCKED') blk++;
       else err++;
       document.getElementById('stTotal').textContent = total;
