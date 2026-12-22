@@ -35,7 +35,8 @@ def get_local_version() -> str:
 def check_for_update(timeout: float = 6.0) -> tuple[bool, str, list[str]]:
     """Return (has_update, remote_version, files_to_download)."""
     local_ver = get_local_version()
-    url = f"{GITHUB_RAW_BASE}/version.json?t={int(os.getpid())}"
+    import time
+    url = f"{GITHUB_RAW_BASE}/version.json?t={int(time.time() * 1000)}"
     req = urllib.request.Request(url, headers={"User-Agent": "QBrain-Updater/1.0", "Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode("utf-8", errors="replace"))
@@ -63,7 +64,8 @@ def download_and_apply_update(files: list[str], timeout: float = 15.0) -> tuple[
         clean_rel = rel.replace("\\", "/").lstrip("/")
         if ".." in clean_rel:
             continue
-        url = f"{GITHUB_RAW_BASE}/{clean_rel}"
+        import time
+        url = f"{GITHUB_RAW_BASE}/{clean_rel}?t={int(time.time() * 1000)}"
         req = urllib.request.Request(url, headers={"User-Agent": "QBrain-Updater/1.0", "Cache-Control": "no-cache"})
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             downloaded[BASE_DIR / clean_rel] = resp.read()
