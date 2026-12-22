@@ -1,6 +1,6 @@
 {
-  "version": "1.1.2",
-  "notes": "Live Results full-width view, Activity Logs removed, System logs in Live Results & What's New popup",
+  "version": "1.1.3",
+  "notes": "OTP SEND COMPLETED ALHAMDULILLAH, OTP RECEIVED counter & reliable Update Now",
   "files": [
     "main.py",
     "fb_create_engine.py",

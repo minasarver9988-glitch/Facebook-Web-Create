@@ -409,7 +409,7 @@
         tr.id = pid;
         document.getElementById('resBody').prepend(tr);
       }
-      const det = String(ev.detail || '').replace(/Resend/i, 'OTP SEND');
+      const det = String(ev.detail || '').replace(/Resend/i, 'SEND');
       tr.innerHTML = `<td>${ev.number}</td><td class="st-warn">OTP SEND</td><td>${det}</td>`;
     } else if (ev.type === 'result') {
       const pid = 'prog-' + String(ev.number).replace(/\W+/g, '');
@@ -419,7 +419,8 @@
       const rem = numBox.value.split(/\r?\n/).map(s => s.trim()).filter(s => s && s !== String(ev.number).trim());
       numBox.value = rem.join('\n');
       updateCount(true);
-      if (ev.status === 'APPROVED' || ev.status === 'FOUND' || (ev.detail && ev.detail.toLowerCase().includes('otp sent'))) otp++;
+      const isOtpSent = ev.status === 'APPROVED' || ev.status === 'FOUND' || (ev.detail && ev.detail.toLowerCase().includes('otp sent'));
+      if (isOtpSent) otp++;
       else if (ev.status === 'BLOCKED') blk++;
       else err++;
       document.getElementById('stTotal').textContent = total;
@@ -427,8 +428,9 @@
       document.getElementById('stBlk').textContent = blk;
       document.getElementById('stErr').textContent = err;
       const tr = document.createElement('tr');
-      const cls = (ev.status === 'APPROVED' || ev.status === 'FOUND') ? 'st-ok' : (ev.status === 'BLOCKED' ? 'st-err' : 'st-warn');
-      tr.innerHTML = `<td>${ev.number}</td><td class="${cls}">${ev.status}</td><td>${ev.detail}</td>`;
+      const cls = isOtpSent ? 'st-ok' : (ev.status === 'BLOCKED' ? 'st-err' : 'st-warn');
+      const detailTxt = isOtpSent ? 'OTP SEND COMPLETED ALHAMDULILLAH 🎉' : ev.detail;
+      tr.innerHTML = `<td>${ev.number}</td><td class="${cls}">${ev.status}</td><td>${detailTxt}</td>`;
       document.getElementById('resBody').prepend(tr);
     } else if (ev.type === 'done') {
       logLine('Automation finished.', 'INFO');

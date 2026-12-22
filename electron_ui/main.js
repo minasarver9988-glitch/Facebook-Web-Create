@@ -98,6 +98,8 @@ function checkAutoUpdate(applyNow = false) {
     if (txt.includes("UPDATED")) {
       app.relaunch();
       app.exit(0);
+    } else if (txt.includes("FAIL") && mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send("engine-event", { type: "log", level: "ERR", text: "[Update] Download failed. Check internet & retry." });
     } else if (txt.startsWith("AVAILABLE:") && mainWin && !mainWin.isDestroyed()) {
       mainWin.webContents.send("engine-event", { type: "update-available", version: txt.split(":")[1] || "" });
     } else if (applyNow && mainWin && !mainWin.isDestroyed()) {
