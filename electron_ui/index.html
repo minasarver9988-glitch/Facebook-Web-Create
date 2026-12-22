@@ -195,6 +195,22 @@
   .st-ok { color: #4ADE80; font-weight: 700; }
   .st-err { color: #F87171; font-weight: 700; }
   .st-warn { color: #FACC15; font-weight: 700; }
+  @keyframes otpWin3D {
+    0% { background-position: 0% 50%; transform: scale(1) translateY(0); }
+    50% { background-position: 100% 50%; transform: scale(1.03) translateY(-1px); }
+    100% { background-position: 0% 50%; transform: scale(1) translateY(0); }
+  }
+  .otp-win-3d {
+    display: inline-block;
+    font-size: 14px;
+    font-weight: 900;
+    background: linear-gradient(90deg, #4ADE80, #38BDF8, #FF4FD8, #FACC15, #4ADE80);
+    background-size: 250% auto;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: otpWin3D 2.2s ease-in-out infinite;
+    filter: drop-shadow(0 0 8px rgba(74, 222, 128, 0.55));
+  }
 </style>
 </head>
 <body>
@@ -402,19 +418,11 @@
       otpRec++;
       document.getElementById('stOtpRec').textContent = otpRec;
     } else if (ev.type === 'progress') {
-      const pid = 'prog-' + String(ev.number).replace(/\W+/g, '');
-      let tr = document.getElementById(pid);
-      if (!tr) {
-        tr = document.createElement('tr');
-        tr.id = pid;
-        document.getElementById('resBody').prepend(tr);
-      }
+      const tr = document.createElement('tr');
       const det = String(ev.detail || '').replace(/Resend/i, 'SEND');
-      tr.innerHTML = `<td>${ev.number}</td><td class="st-warn">OTP SEND</td><td>${det}</td>`;
+      tr.innerHTML = `<td>${ev.number}</td><td class="st-warn">${det}</td><td>Resent OTP</td>`;
+      document.getElementById('resBody').prepend(tr);
     } else if (ev.type === 'result') {
-      const pid = 'prog-' + String(ev.number).replace(/\W+/g, '');
-      const oldTr = document.getElementById(pid);
-      if (oldTr) oldTr.remove();
       total++;
       const rem = numBox.value.split(/\r?\n/).map(s => s.trim()).filter(s => s && s !== String(ev.number).trim());
       numBox.value = rem.join('\n');
@@ -429,7 +437,7 @@
       document.getElementById('stErr').textContent = err;
       const tr = document.createElement('tr');
       const cls = isOtpSent ? 'st-ok' : (ev.status === 'BLOCKED' ? 'st-err' : 'st-warn');
-      const detailTxt = isOtpSent ? 'OTP SEND COMPLETED ALHAMDULILLAH 🎉' : ev.detail;
+      const detailTxt = isOtpSent ? '<span class="otp-win-3d">OTP SEND COMPLETED ALHAMDULILLAH 🎉</span>' : ev.detail;
       tr.innerHTML = `<td>${ev.number}</td><td class="${cls}">${ev.status}</td><td>${detailTxt}</td>`;
       document.getElementById('resBody').prepend(tr);
     } else if (ev.type === 'done') {

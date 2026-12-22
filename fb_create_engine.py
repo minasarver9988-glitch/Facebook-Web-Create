@@ -1501,8 +1501,8 @@ class FBCreateBrowserEngine:
                             except StaleElementReferenceException:
                                 continue
                     is_waiting_agree = on_agree_page and (
-                        (last_agree_ts > 0.0 and time.time() - last_agree_ts < 120.0)
-                        or (not agree_has_text)
+                        (last_agree_ts > 0.0 and time.time() - last_agree_ts < 12.0)
+                        or (not agree_has_text and (last_agree_ts > 0.0 and time.time() - last_agree_ts < 120.0))
                     )
                     if is_waiting_agree:
                         last_activity_ts = time.time()

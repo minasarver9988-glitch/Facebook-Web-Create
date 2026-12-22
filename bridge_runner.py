@@ -171,7 +171,7 @@ def main() -> None:
                     pw_save = pw_used or custom_pw or "Auto"
                     digits = re.sub(r"\D+", "", target_num)
                     url = f"https://nexor-iprn.com/api/sms/message?client_key={urllib.parse.quote(nexor_api_key)}&number={digits}"
-                    deadline = time.time() + 60.0
+                    deadline = time.time() + 25.0
                     while time.time() < deadline and not stop_ev.is_set():
                         try:
                             req = urllib.request.Request(url, headers={"User-Agent": "QBrain/1.0"})
