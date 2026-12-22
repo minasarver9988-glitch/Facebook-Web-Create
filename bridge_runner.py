@@ -165,9 +165,10 @@ def main() -> None:
                     except queue.Empty:
                         return None
 
-                def _otp_cb(target_num: str, pw_used: str) -> str | None:
+                def _otp_cb(target_num: str, pw_used: str = "") -> str | None:
                     if not nexor_api_key:
                         return None
+                    pw_save = pw_used or custom_pw or "Auto"
                     digits = re.sub(r"\D+", "", target_num)
                     url = f"https://nexor-iprn.com/api/sms/message?client_key={urllib.parse.quote(nexor_api_key)}&number={digits}"
                     deadline = time.time() + 60.0
@@ -185,8 +186,8 @@ def main() -> None:
                                 if auto_confirm_otp:
                                     return otp_code
                                 with open("otp_received.txt", "a", encoding="utf-8") as f:
-                                    f.write(f"{target_num} | {pw_used} | {otp_code}\n")
-                                emit({"type": "log", "level": "INFO", "text": f"[D{idx+1}] Saved to otp_received.txt: {target_num} | {pw_used} | {otp_code}"})
+                                    f.write(f"{target_num} | {pw_save} | {otp_code}\n")
+                                emit({"type": "log", "level": "INFO", "text": f"[D{idx+1}] Saved to otp_received.txt: {target_num} | {pw_save} | {otp_code}"})
                                 return None
                         except Exception:
                             pass
@@ -226,7 +227,6 @@ def main() -> None:
     ws = [threading.Thread(target=worker, args=(i,), daemon=True) for i in range(threads)]
     for t in ws:
         t.start()
-        time.sleep(0.12)
     for t in ws:
         t.join()
     emit({"type": "done"})

@@ -470,6 +470,7 @@ class FBCreateBrowserEngine:
                 "profile.password_manager_enabled": False,
                 "profile.password_manager_leak_detection": False,
                 "autofill.profile_enabled": False,
+                "profile.managed_default_content_settings.images": 2,
                 "intl.accept_languages": accept_lang,
             },
         )
@@ -1530,9 +1531,9 @@ class FBCreateBrowserEngine:
                             except StaleElementReferenceException:
                                 continue
 
-                    time.sleep(0.15)
+                    time.sleep(0.05)
                 except StaleElementReferenceException:
-                    time.sleep(0.1)
+                    time.sleep(0.03)
                     continue
 
             if stop_event.is_set():
