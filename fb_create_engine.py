@@ -779,7 +779,7 @@ class FBCreateBrowserEngine:
                     except Exception:
                         pass
                 self._emit_screen(
-                    driver, on_screen_update, device_index, number, f"Resending {resent}/{resend_count}..."
+                    driver, on_screen_update, device_index, number, f"Resending {resent}/{resend_count}...", force=True
                 )
             except StaleElementReferenceException:
                 time.sleep(0.2)

@@ -8,14 +8,19 @@ import re
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-import threading
-import time
+
+BASE_DIR = Path(__file__).resolve().parent
+OTP_RECEIVED_FILE = BASE_DIR / "otp_received.txt"
+UID_PASS_COOKIE_FILE = BASE_DIR / "uid_pass_cookie.txt"
 
 from fb_create_engine import (
     FBCreateBrowserEngine,
@@ -61,7 +66,12 @@ def main() -> None:
     engine = FBCreateBrowserEngine()
     stop_ev = threading.Event()
     embed_lock = threading.Lock()
+    file_lock = threading.Lock()
     slot_hwnds: dict[int, int] = {}
+    try:
+        OTP_RECEIVED_FILE.touch(exist_ok=True)
+    except Exception:
+        pass
     emit({"type": "log", "level": "INFO", "text": f"Started {threads} devices | Numbers: {len(numbers)} | Lang: {lang_choice}"})
 
     def _layout_watcher() -> None:
@@ -170,28 +180,70 @@ def main() -> None:
                         return None
                     pw_save = pw_used or custom_pw or "Auto"
                     digits = re.sub(r"\D+", "", target_num)
-                    url = f"https://nexor-iprn.com/api/sms/message?client_key={urllib.parse.quote(nexor_api_key)}&number={digits}"
-                    deadline = time.time() + 25.0
+                    url = (
+                        f"https://nexor-iprn.com/api/sms/message"
+                        f"?client_key={urllib.parse.quote(nexor_api_key)}&number={digits}"
+                    )
+                    emit({"type": "log", "level": "INFO", "text": f"[D{idx+1}] Polling Nexor OTP for {digits}..."})
+                    deadline = time.time() + 45.0
+                    logged_err = False
                     while time.time() < deadline and not stop_ev.is_set():
                         try:
-                            req = urllib.request.Request(url, headers={"User-Agent": "QBrain/1.0"})
+                            req = urllib.request.Request(
+                                url,
+                                headers={
+                                    "User-Agent": "QBrain/1.0",
+                                    "Authorization": f"Bearer {nexor_api_key}",
+                                },
+                            )
                             with urllib.request.urlopen(req, timeout=8) as resp:
-                                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-                            msg_txt = str(data.get("msg") or data.get("message") or "")
+                                raw_body = resp.read().decode("utf-8", errors="ignore")
+                            data = json.loads(raw_body) if raw_body.strip() else {}
+                            if isinstance(data, dict) and isinstance(data.get("data"), dict):
+                                inner = data["data"]
+                            else:
+                                inner = data if isinstance(data, dict) else {}
+                            msg_txt = str(
+                                inner.get("msg")
+                                or inner.get("message")
+                                or inner.get("sms")
+                                or inner.get("text")
+                                or ""
+                            )
                             m = re.search(r"\b(\d{5,8})\b", msg_txt)
                             if m:
                                 otp_code = m.group(1)
                                 emit({"type": "otp_received", "number": target_num, "otp": otp_code})
-                                emit({"type": "log", "level": "INFO", "text": f"[D{idx+1}] OTP Received ({target_num}): {otp_code}"})
+                                emit({"type": "log", "level": "INFO", "text": f"[D{idx+1}] OTP Received ({digits}): {otp_code}"})
+                                try:
+                                    with file_lock:
+                                        with open(OTP_RECEIVED_FILE, "a", encoding="utf-8") as f:
+                                            f.write(f"{digits} | {pw_save} | {otp_code}\n")
+                                    emit({"type": "log", "level": "INFO", "text": f"[D{idx+1}] Saved to otp_received.txt: {digits} | {pw_save} | {otp_code}"})
+                                except Exception as fe:
+                                    emit({"type": "log", "level": "ERR", "text": f"[D{idx+1}] Save otp_received.txt failed: {fe}"})
                                 if auto_confirm_otp:
                                     return otp_code
-                                with open("otp_received.txt", "a", encoding="utf-8") as f:
-                                    f.write(f"{target_num} | {pw_save} | {otp_code}\n")
-                                emit({"type": "log", "level": "INFO", "text": f"[D{idx+1}] Saved to otp_received.txt: {target_num} | {pw_save} | {otp_code}"})
                                 return None
-                        except Exception:
-                            pass
-                        time.sleep(2.5)
+                        except urllib.error.HTTPError as he:
+                            if he.code == 404:
+                                pass
+                            elif he.code in (401, 403):
+                                try:
+                                    err_body = he.read().decode("utf-8", errors="ignore")[:120]
+                                except Exception:
+                                    err_body = ""
+                                emit({"type": "log", "level": "ERR", "text": f"[D{idx+1}] Nexor HTTP {he.code} ({digits}): {err_body or he.reason}"})
+                                return None
+                            elif not logged_err:
+                                logged_err = True
+                                emit({"type": "log", "level": "WARN", "text": f"[D{idx+1}] Nexor HTTP {he.code} ({digits})"})
+                        except Exception as exc:
+                            if not logged_err:
+                                logged_err = True
+                                emit({"type": "log", "level": "WARN", "text": f"[D{idx+1}] Nexor error ({digits}): {str(exc)[:100]}"})
+                        time.sleep(2.0)
+                    emit({"type": "log", "level": "WARN", "text": f"[D{idx+1}] Nexor OTP timeout for {digits} (45s)"})
                     return None
 
                 status, detail, _ok, pw_out, uid_out, ck_out = engine.run_fb_create(
@@ -207,8 +259,9 @@ def main() -> None:
                     on_screen_update=lambda _d, _i, n, txt: emit({"type": "progress", "number": n, "detail": txt}) if "resend" in (txt or "").lower() else None,
                 )
                 if uid_out and ck_out:
-                    with open("uid_pass_cookie.txt", "a", encoding="utf-8") as f:
-                        f.write(f"{uid_out} | {pw_out} | {ck_out}\n")
+                    with file_lock:
+                        with open(UID_PASS_COOKIE_FILE, "a", encoding="utf-8") as f:
+                            f.write(f"{uid_out} | {pw_out} | {ck_out}\n")
                 emit({"type": "result", "number": num, "status": status, "detail": detail})
             except Exception as exc:
                 emit({"type": "result", "number": num, "status": "ERROR", "detail": str(exc)[:120]})
