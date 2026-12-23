@@ -92,7 +92,10 @@ def main() -> None:
         OTP_RECEIVED_FILE.touch(exist_ok=True)
     except Exception:
         pass
-    emit({"type": "log", "level": "INFO", "text": f"Started {threads} devices | Numbers: {len(numbers)} | Lang: {lang_choice}"})
+    proxy_status = f"ON ({len(proxy_list)})" if use_proxy and proxy_list else ("ON (0 - EMPTY!)" if use_proxy else "OFF")
+    emit({"type": "log", "level": "INFO", "text": f"Started {threads} devices | Numbers: {len(numbers)} | Lang: {lang_choice} | Proxy: {proxy_status}"})
+    if use_proxy and not proxy_list:
+        emit({"type": "log", "level": "WARN", "text": "Proxy is ON but proxies.txt is empty! Open Proxy -> Setup and Generate proxies."})
 
     def _layout_watcher() -> None:
         try:
@@ -169,7 +172,7 @@ def main() -> None:
                 proxy = _next_proxy()
                 if proxy:
                     hp = ":".join(proxy.split(":")[:2])
-                    emit({"type": "log", "level": "INFO", "text": f"[D{idx+1}] Proxy connected -> {hp}"})
+                    emit({"type": "proxy", "device": f"D{idx+1}", "detail": f"Connected → {hp}"})
                 accept_lang = resolve_accept_language(lang_choice, num, idx)
                 driver = engine.create_driver(
                     index=idx,

@@ -152,7 +152,7 @@
   }
   .stats-row {
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(7, 1fr);
     gap: 6px;
     font-family: Consolas, monospace;
     font-size: 11px;
@@ -283,6 +283,7 @@
     <div class="panel-title">Realtime Stats</div>
     <div class="stats-row">
       <div class="stat-3d"><span>Stock</span><b id="stStock" style="color:#38BDF8">0</b></div>
+      <div class="stat-3d"><span>Proxies</span><b id="stProxies" style="color:#20B2AA">0</b></div>
       <div class="stat-3d"><span>Total</span><b id="stTotal" style="color:#4FD1C5">0</b></div>
       <div class="stat-3d"><span>OTP SEND</span><b id="stOtp" style="color:#4ADE80">0</b></div>
       <div class="stat-3d"><span>OTP RECEIVED</span><b id="stOtpRec" style="color:#A855F7">0</b></div>
@@ -405,20 +406,33 @@
   numBox.addEventListener('input', () => updateCount(true));
   document.getElementById('importTxtBtn').onclick = async () => {
     const txt = await window.qbrainAPI.importTxtFile();
-    if (txt !== null) { numBox.value = txt; updateCount(); }
+    if (txt !== null) {
+      numBox.value = txt;
+      updateCount();
+      logLine(`Loaded ${stockCount} number(s) from .txt file`, 'INFO');
+    }
   };
   document.getElementById('pasteBtn').onclick = async () => {
     try {
       const clip = await navigator.clipboard.readText();
-      if (clip) { numBox.value = (numBox.value ? numBox.value.trimEnd() + '\n' : '') + clip; updateCount(); }
+      if (clip) {
+        numBox.value = (numBox.value ? numBox.value.trimEnd() + '\n' : '') + clip;
+        updateCount();
+        logLine(`Pasted numbers (Stock: ${stockCount})`, 'INFO');
+      }
     } catch {}
   };
   document.getElementById('dedupeBtn').onclick = () => {
     const uniq = [...new Set(numBox.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean))];
     numBox.value = uniq.join('\n');
     updateCount();
+    logLine(`Deduplicated -> ${stockCount} unique number(s)`, 'INFO');
   };
-  document.getElementById('clearNumBtn').onclick = () => { numBox.value = ''; updateCount(); };
+  document.getElementById('clearNumBtn').onclick = () => {
+    numBox.value = '';
+    updateCount();
+    logLine('Cleared all numbers', 'WARN');
+  };
   window.qbrainAPI.loadSavedNumbers().then(txt => { if (txt) { numBox.value = txt; updateCount(false); } });
 
   let total = 0, otp = 0, otpRec = 0, blk = 0, err = 0;
@@ -449,7 +463,11 @@
       </div>`;
       document.body.appendChild(pop);
     }
-    else if (ev.type === 'otp_received') {
+    else if (ev.type === 'proxy') {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td style="color:#4ADE80;font-weight:700">${ev.device}</td><td class="st-ok">PROXY ON</td><td style="color:#4ADE80">${ev.detail}</td>`;
+      document.getElementById('resBody').prepend(tr);
+    } else if (ev.type === 'otp_received') {
       otpRec++;
       document.getElementById('stOtpRec').textContent = otpRec;
     } else if (ev.type === 'progress') {
@@ -520,6 +538,8 @@
   function updateProxyCount(save = false) {
     const lines = proxiesBox.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
     proxyCountLbl.textContent = lines.length;
+    const stP = document.getElementById('stProxies');
+    if (stP) stP.textContent = lines.length;
     if (save) window.qbrainAPI.saveProxies(proxiesBox.value);
   }
   window.qbrainAPI.loadProxies().then(txt => { if (txt) { proxiesBox.value = txt; updateProxyCount(false); } });
