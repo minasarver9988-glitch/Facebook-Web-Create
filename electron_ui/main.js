@@ -82,7 +82,7 @@ function checkAutoUpdate(applyNow = false) {
     "elif not apply_now:",
     "    print('AVAILABLE:' + str(rv))",
     "else:",
-    "    ok = updater.apply_update(files)",
+    "    ok, _msg = updater.download_and_apply_update(files)",
     "    if ok:",
     "        try:",
     "            d = json.load(open('version.json', encoding='utf-8'))",
@@ -92,8 +92,10 @@ function checkAutoUpdate(applyNow = false) {
   ].join("\n");
   const up = spawn(pyExe, ["-c", code], { cwd: rootDir });
   let out = "";
+  let errOut = "";
   up.stdout.on("data", (d) => { out += d.toString(); });
-  up.on("close", () => {
+  up.stderr.on("data", (d) => { errOut += d.toString(); });
+  up.on("close", (exitCode) => {
     const txt = out.trim();
     if (txt.includes("UPDATED")) {
       app.relaunch();
@@ -102,8 +104,10 @@ function checkAutoUpdate(applyNow = false) {
       mainWin.webContents.send("engine-event", { type: "log", level: "ERR", text: "[Update] Download failed. Check internet & retry." });
     } else if (txt.startsWith("AVAILABLE:") && mainWin && !mainWin.isDestroyed()) {
       mainWin.webContents.send("engine-event", { type: "update-available", version: txt.split(":")[1] || "" });
-    } else if (applyNow && mainWin && !mainWin.isDestroyed()) {
+    } else if (txt.startsWith("UP_TO_DATE:") && applyNow && mainWin && !mainWin.isDestroyed()) {
       mainWin.webContents.send("engine-event", { type: "log", level: "INFO", text: "[Update] Already up to date." });
+    } else if ((exitCode !== 0 || errOut.trim()) && mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send("engine-event", { type: "log", level: "ERR", text: `[Update] Error: ${(errOut || "Unknown error").trim().slice(0, 140)}` });
     }
   });
 }

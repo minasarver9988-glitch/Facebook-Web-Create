@@ -77,6 +77,12 @@ def download_and_apply_update(files: list[str], timeout: float = 15.0) -> tuple[
     return True, f"Updated {len(downloaded)} file(s)"
 
 
+def apply_update(files: list[str], timeout: float = 15.0) -> bool:
+    """Wrapper returning True/False for Electron UI updater."""
+    ok, _msg = download_and_apply_update(files, timeout=timeout)
+    return bool(ok)
+
+
 def restart_application() -> None:
     """Launch a fresh instance of main.py using the current Python interpreter."""
     python_exe = sys.executable
