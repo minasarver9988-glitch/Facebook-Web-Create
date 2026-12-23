@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld("qbrainAPI", {
   loadSavedNumbers: () => ipcRenderer.invoke("load-saved-numbers"),
   hasGit: () => ipcRenderer.invoke("has-git"),
   saveNumbers: (txt) => ipcRenderer.send("save-numbers", txt),
+  loadProxies: () => ipcRenderer.invoke("load-proxies"),
+  saveProxies: (txt) => ipcRenderer.send("save-proxies", txt),
   importTxtFile: () => ipcRenderer.invoke("import-txt-file"),
   checkUpdateNow: () => ipcRenderer.send("check-update-now"),
   publishUpdate: () => ipcRenderer.send("publish-update"),

@@ -1,6 +1,6 @@
 {
-  "version": "1.1.7",
-  "notes": "Fixed GitHub auto-updater (download_and_apply_update), Nexor OTP API receiving & otp_received.txt",
+  "version": "1.1.8",
+  "notes": "Proxy Manager with 249-country searchable picker, quantity generator, proxies.txt auto-save & per-profile proxy rotation",
   "files": [
     "main.py",
     "fb_create_engine.py",
@@ -14,6 +14,7 @@
     "electron_ui/main.js",
     "electron_ui/preload.js",
     "electron_ui/package.json",
+    "electron_ui/countries.js",
     "version.json"
   ]
 }

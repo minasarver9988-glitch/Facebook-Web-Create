@@ -154,6 +154,22 @@ ipcMain.on("save-numbers", (_ev, txt) => {
   } catch {}
 });
 
+ipcMain.handle("load-proxies", async () => {
+  const pf = path.join(__dirname, "..", "proxies.txt");
+  try {
+    if (fs.existsSync(pf)) {
+      return fs.readFileSync(pf, "utf8");
+    }
+  } catch {}
+  return "";
+});
+
+ipcMain.on("save-proxies", (_ev, txt) => {
+  try {
+    fs.writeFileSync(path.join(__dirname, "..", "proxies.txt"), txt || "", "utf8");
+  } catch {}
+});
+
 ipcMain.handle("import-txt-file", async () => {
   try {
     const res = await dialog.showOpenDialog(mainWin, {

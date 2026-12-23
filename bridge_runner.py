@@ -58,6 +58,26 @@ def main() -> None:
     main_hwnd_cfg = int(cfg.get("main_hwnd") or 0)
     mobile_virtual = bool(cfg.get("mobile_virtual", True))
     separate_profile = bool(cfg.get("separate_profile", True))
+    use_proxy = bool(cfg.get("use_proxy", False))
+    raw_proxies = str(cfg.get("proxies", "") or "")
+    proxy_list: list[str] = []
+    if use_proxy:
+        if raw_proxies.strip():
+            proxy_list = [ln.strip() for ln in raw_proxies.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+        else:
+            pf = BASE_DIR / "proxies.txt"
+            if pf.is_file():
+                proxy_list = [ln.strip() for ln in pf.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    proxy_idx = [0]
+    proxy_lock = threading.Lock()
+
+    def _next_proxy() -> str | None:
+        if not proxy_list:
+            return None
+        with proxy_lock:
+            p = proxy_list[proxy_idx[0] % len(proxy_list)]
+            proxy_idx[0] += 1
+            return p
 
     q: queue.Queue[str] = queue.Queue()
     for n in numbers:
@@ -146,13 +166,18 @@ def main() -> None:
                 break
             driver = None
             try:
+                proxy = _next_proxy()
+                if proxy:
+                    hp = ":".join(proxy.split(":")[:2])
+                    emit({"type": "log", "level": "INFO", "text": f"[D{idx+1}] Proxy connected -> {hp}"})
                 accept_lang = resolve_accept_language(lang_choice, num, idx)
                 driver = engine.create_driver(
                     index=idx,
                     thread_count=threads,
                     headless=True,
                     separate_profile=separate_profile,
-                    incognito=True,
+                    incognito=(False if proxy else True),
+                    proxy=proxy,
                     accept_lang=accept_lang,
                     mobile_virtual=mobile_virtual,
                 )

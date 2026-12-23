@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <title>QBrain Facebook Web Create — ULTRA FAST</title>
+<script src="countries.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -264,6 +265,10 @@
     <div class="cfg-row"><span>Virtual Mobile</span><button class="btn-3d" id="virtualMobBtn" data-on="1" style="padding:3px 12px;font-size:11px;min-width:54px;">ON</button></div>
     <div class="cfg-row"><span>Headless</span><button class="btn-3d" id="headlessBtn" data-on="1" style="padding:3px 12px;font-size:11px;min-width:54px;">ON</button></div>
     <div class="cfg-row"><span>Auto Confirm OTP</span><button class="btn-3d" id="autoOtpBtn" data-on="1" style="padding:3px 12px;font-size:11px;min-width:54px;">ON</button></div>
+    <div class="cfg-row">
+      <span>Proxy <button class="btn-3d" id="openProxyBtn" style="padding:2px 7px;font-size:10px;margin-left:4px;background:#0F766E;">Setup</button></span>
+      <button class="btn-3d" id="proxyToggleBtn" data-on="0" style="padding:3px 12px;font-size:11px;min-width:54px;background:#1E293B;border-color:#475569;">OFF</button>
+    </div>
     <div class="panel-title" style="margin-top:8px;">Phone Numbers</div>
     <div style="display:flex;gap:4px;margin-bottom:4px;">
       <button class="btn-3d" id="importTxtBtn" style="flex:1;padding:3px 4px;font-size:10px;">Import .txt</button>
@@ -294,6 +299,36 @@
   </div>
 </div>
 
+  <div id="proxyModal" style="display:none;position:fixed;inset:0;z-index:98;background:rgba(2,2,6,0.82);align-items:center;justify-content:center;">
+    <div class="glass" style="width:680px;max-width:94vw;max-height:88vh;padding:16px;background:#080A12;border-color:#4FD1C5;display:flex;flex-direction:column;gap:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <b style="color:#4FD1C5;font-size:14px;">Proxy Generator &amp; Manager (proxies.txt)</b>
+        <button class="btn-3d btn-stop" id="closeProxyBtn" style="padding:3px 10px;font-size:11px;">Close</button>
+      </div>
+      <div style="font-size:11px;color:#94A3B8;">Base Proxy (paste 1 proxy template):</div>
+      <input type="text" id="baseProxyInput" style="width:100%;font-family:Consolas,monospace;" placeholder="as.rotgb.trustsource.live:10000:user-region-US-country-US:pass" />
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <div style="position:relative;flex:1;min-width:220px;">
+          <input type="text" id="countrySearchInput" style="width:100%;" placeholder="All Locations (249 countries) — e.g. Italy or IT" autocomplete="off" />
+          <div id="countryDropdown" style="display:none;position:absolute;top:100%;left:0;right:0;max-height:180px;overflow-y:auto;background:#080A12;border:1px solid #008080;border-radius:6px;z-index:100;"></div>
+        </div>
+        <span style="font-size:11px;color:#CBD5E1;">Proxies quantity</span>
+        <button class="btn-3d" id="qtyMinusBtn" style="padding:3px 9px;">−</button>
+        <input type="number" id="proxyQtyInput" value="10" min="1" max="500" style="width:62px;text-align:center;" />
+        <button class="btn-3d" id="qtyPlusBtn" style="padding:3px 9px;">+</button>
+        <button class="btn-3d" id="genProxyBtn" style="padding:5px 12px;">Generate</button>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#4FD1C5;">
+        <span>proxies.txt (<span id="proxyCountLbl">0</span> lines)</span>
+        <div style="display:flex;gap:6px;">
+          <button class="btn-3d" id="copyProxyBtn" style="padding:2px 8px;font-size:10px;">Copy</button>
+          <button class="btn-3d btn-stop" id="clearProxyBtn" style="padding:2px 8px;font-size:10px;">Clear</button>
+          <button class="btn-3d" id="saveProxyBtn" style="padding:2px 10px;font-size:10px;">Save</button>
+        </div>
+      </div>
+      <textarea id="proxiesBox" style="width:100%;height:200px;font-family:Consolas,monospace;font-size:11px;background:#05080F;resize:vertical;" placeholder="Generated or pasted proxies (1 per line)..."></textarea>
+    </div>
+  </div>
 <script>
   // Lightweight Dark Neon Fiber-Optic Burst Canvas (exact match from Facebook OTP Work)
   (function initFiberBg() {
@@ -469,7 +504,97 @@
   bindToggle('virtualMobBtn');
   bindToggle('headlessBtn');
   bindToggle('autoOtpBtn');
+  bindToggle('proxyToggleBtn');
   window.qbrainAPI.hasGit().then(ok => { if (!ok) document.getElementById('pubBtn').style.display = 'none'; });
+
+  // Proxy Manager & 249-Country Generator
+  const proxyModal = document.getElementById('proxyModal');
+  const proxiesBox = document.getElementById('proxiesBox');
+  const baseProxyInput = document.getElementById('baseProxyInput');
+  const countrySearchInput = document.getElementById('countrySearchInput');
+  const countryDropdown = document.getElementById('countryDropdown');
+  const proxyQtyInput = document.getElementById('proxyQtyInput');
+  const proxyCountLbl = document.getElementById('proxyCountLbl');
+  let selectedCountry = 'US';
+
+  function updateProxyCount(save = false) {
+    const lines = proxiesBox.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    proxyCountLbl.textContent = lines.length;
+    if (save) window.qbrainAPI.saveProxies(proxiesBox.value);
+  }
+  window.qbrainAPI.loadProxies().then(txt => { if (txt) { proxiesBox.value = txt; updateProxyCount(false); } });
+  proxiesBox.addEventListener('input', () => updateProxyCount(true));
+
+  function applyCountryToBase(code) {
+    selectedCountry = code.toUpperCase();
+    let base = baseProxyInput.value.trim();
+    if (!base) return;
+    base = base.replace(/(country[-_])([a-zA-Z]{2})(?=[-_:]|$)/gi, (_, pfx, old) => pfx + (old === old.toLowerCase() ? selectedCountry.toLowerCase() : selectedCountry));
+    base = base.replace(/(region[-_])([a-zA-Z]{2})(?=[-_:]|$)/gi, (_, pfx, old) => pfx + (old === old.toLowerCase() ? selectedCountry.toLowerCase() : selectedCountry));
+    baseProxyInput.value = base;
+  }
+
+  function renderCountryList(filter = '') {
+    const list = (window.QBRAIN_COUNTRIES || []);
+    const q = filter.trim().toLowerCase();
+    const hits = list.filter(([name, code]) => !q || name.toLowerCase().includes(q) || code.toLowerCase().includes(q)).slice(0, 60);
+    countryDropdown.innerHTML = hits.map(([name, code]) =>
+      `<div data-code="${code}" data-name="${name}" style="padding:5px 10px;font-size:12px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,0.06);display:flex;justify-content:space-between;"><span>${name}</span><b style="color:#4FD1C5">${code}</b></div>`
+    ).join('');
+    countryDropdown.style.display = hits.length ? 'block' : 'none';
+    countryDropdown.querySelectorAll('div').forEach(el => {
+      el.onclick = () => {
+        const code = el.dataset.code;
+        countrySearchInput.value = `${el.dataset.name} (${code})`;
+        countryDropdown.style.display = 'none';
+        applyCountryToBase(code);
+      };
+    });
+  }
+  countrySearchInput.onfocus = () => renderCountryList(countrySearchInput.value);
+  countrySearchInput.oninput = () => {
+    const val = countrySearchInput.value.trim();
+    if (/^[a-zA-Z]{2}$/.test(val)) applyCountryToBase(val);
+    renderCountryList(val);
+  };
+  document.addEventListener('click', (e) => {
+    if (!countrySearchInput.contains(e.target) && !countryDropdown.contains(e.target)) countryDropdown.style.display = 'none';
+  });
+
+  function randHex(n = 12) {
+    const c = 'abcdef0123456789';
+    let s = '';
+    for (let i = 0; i < n; i++) s += c[Math.floor(Math.random() * c.length)];
+    return s;
+  }
+
+  document.getElementById('qtyMinusBtn').onclick = () => { proxyQtyInput.value = Math.max(1, (parseInt(proxyQtyInput.value, 10) || 1) - 1); };
+  document.getElementById('qtyPlusBtn').onclick = () => { proxyQtyInput.value = Math.min(500, (parseInt(proxyQtyInput.value, 10) || 1) + 1); };
+  document.getElementById('openProxyBtn').onclick = () => { proxyModal.style.display = 'flex'; };
+  document.getElementById('closeProxyBtn').onclick = () => { proxyModal.style.display = 'none'; };
+  document.getElementById('genProxyBtn').onclick = () => {
+    const base = baseProxyInput.value.trim();
+    if (!base) { logLine('Paste a Base Proxy first!', 'WARN'); return; }
+    const qty = Math.max(1, Math.min(500, parseInt(proxyQtyInput.value, 10) || 10));
+    const lines = [];
+    for (let i = 0; i < qty; i++) {
+      let p = base;
+      p = p.replace(/(country[-_])([a-zA-Z]{2})(?=[-_:]|$)/gi, (_, pfx, old) => pfx + (old === old.toLowerCase() ? selectedCountry.toLowerCase() : selectedCountry));
+      p = p.replace(/(region[-_])([a-zA-Z]{2})(?=[-_:]|$)/gi, (_, pfx, old) => pfx + (old === old.toLowerCase() ? selectedCountry.toLowerCase() : selectedCountry));
+      if (/(-sid-)[a-zA-Z0-9]+/i.test(p)) {
+        p = p.replace(/(-sid-)[a-zA-Z0-9]+/i, `$1${randHex(12)}`);
+      } else if (/(-session-)[a-zA-Z0-9]+/i.test(p)) {
+        p = p.replace(/(-session-)[a-zA-Z0-9]+/i, `$1${randHex(10)}`);
+      }
+      lines.push(p);
+    }
+    proxiesBox.value = lines.join('\n');
+    updateProxyCount(true);
+    logLine(`Generated ${qty} proxies (${selectedCountry}) & saved to proxies.txt`, 'INFO');
+  };
+  document.getElementById('copyProxyBtn').onclick = () => { navigator.clipboard.writeText(proxiesBox.value || ''); };
+  document.getElementById('clearProxyBtn').onclick = () => { proxiesBox.value = ''; updateProxyCount(true); };
+  document.getElementById('saveProxyBtn').onclick = () => { updateProxyCount(true); logLine('Saved proxies.txt', 'INFO'); };
 
   document.getElementById('startBtn').onclick = () => {
     window.qbrainAPI.startAutomation({
@@ -484,6 +609,8 @@
       auto_confirm_otp: document.getElementById('autoOtpBtn').dataset.on === '1',
       virtual_mobile: document.getElementById('virtualMobBtn').dataset.on === '1',
       headless: document.getElementById('headlessBtn').dataset.on !== '1',
+      use_proxy: document.getElementById('proxyToggleBtn').dataset.on === '1',
+      proxies: proxiesBox.value,
     });
   };
   document.getElementById('stopBtn').onclick = () => {
