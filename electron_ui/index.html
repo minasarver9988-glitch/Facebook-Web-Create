@@ -266,7 +266,7 @@
     <div class="cfg-row"><span>Headless</span><button class="btn-3d" id="headlessBtn" data-on="1" style="padding:3px 12px;font-size:11px;min-width:54px;">ON</button></div>
     <div class="cfg-row"><span>Auto Confirm OTP</span><button class="btn-3d" id="autoOtpBtn" data-on="1" style="padding:3px 12px;font-size:11px;min-width:54px;">ON</button></div>
     <div class="cfg-row">
-      <span>Proxy <button class="btn-3d" id="openProxyBtn" style="padding:2px 7px;font-size:10px;margin-left:4px;background:#0F766E;">Setup</button></span>
+      <span>Proxy <button class="btn-3d" id="openProxyBtn" style="padding:2px 7px;font-size:10px;margin-left:4px;background:#0F766E;">Setup</button><button class="btn-3d" id="testIpBtn" style="padding:2px 7px;font-size:10px;margin-left:4px;background:#0284C7;border-color:#38BDF8;">TEST IP</button></span>
       <button class="btn-3d" id="proxyToggleBtn" data-on="0" style="padding:3px 12px;font-size:11px;min-width:54px;background:#1E293B;border-color:#475569;">OFF</button>
     </div>
     <div class="panel-title" style="margin-top:8px;">Phone Numbers</div>
@@ -322,11 +322,13 @@
       <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#4FD1C5;">
         <span>proxies.txt (<span id="proxyCountLbl">0</span> lines)</span>
         <div style="display:flex;gap:6px;">
+          <button class="btn-3d" id="modalTestIpBtn" style="padding:2px 8px;font-size:10px;background:#0284C7;border-color:#38BDF8;">TEST IP</button>
           <button class="btn-3d" id="copyProxyBtn" style="padding:2px 8px;font-size:10px;">Copy</button>
           <button class="btn-3d btn-stop" id="clearProxyBtn" style="padding:2px 8px;font-size:10px;">Clear</button>
           <button class="btn-3d" id="saveProxyBtn" style="padding:2px 10px;font-size:10px;">Save</button>
         </div>
       </div>
+      <div id="proxyTestStatus" style="font-size:11px;font-family:Consolas,monospace;color:#94A3B8;min-height:14px;"></div>
       <textarea id="proxiesBox" style="width:100%;height:200px;font-family:Consolas,monospace;font-size:11px;background:#05080F;resize:vertical;" placeholder="Generated or pasted proxies (1 per line)..."></textarea>
     </div>
   </div>
@@ -477,9 +479,11 @@
       document.getElementById('resBody').prepend(tr);
     } else if (ev.type === 'result') {
       total++;
-      const rem = numBox.value.split(/\r?\n/).map(s => s.trim()).filter(s => s && s !== String(ev.number).trim());
-      numBox.value = rem.join('\n');
-      updateCount(true);
+      if (ev.status !== 'ERROR') {
+        const rem = numBox.value.split(/\r?\n/).map(s => s.trim()).filter(s => s && s !== String(ev.number).trim());
+        numBox.value = rem.join('\n');
+        updateCount(true);
+      }
       const isOtpSent = ev.status === 'APPROVED' || ev.status === 'FOUND' || (ev.detail && ev.detail.toLowerCase().includes('otp sent'));
       if (isOtpSent) otp++;
       else if (ev.status === 'BLOCKED') blk++;
@@ -615,6 +619,31 @@
   document.getElementById('copyProxyBtn').onclick = () => { navigator.clipboard.writeText(proxiesBox.value || ''); };
   document.getElementById('clearProxyBtn').onclick = () => { proxiesBox.value = ''; updateProxyCount(true); };
   document.getElementById('saveProxyBtn').onclick = () => { updateProxyCount(true); logLine('Saved proxies.txt', 'INFO'); };
+
+  async function runTestIp() {
+    const firstLine = proxiesBox.value.split(/\r?\n/).map(s => s.trim()).find(Boolean) || '';
+    const targetProxy = firstLine || baseProxyInput.value.trim();
+    const statusEl = document.getElementById('proxyTestStatus');
+    const modeLbl = targetProxy ? 'Testing Proxy IP...' : 'Testing Direct IP (no proxy set)...';
+    if (statusEl) { statusEl.style.color = '#FACC15'; statusEl.textContent = modeLbl; }
+    logLine(modeLbl, 'INFO');
+    const res = await window.qbrainAPI.testProxyIp(targetProxy);
+    const body = document.getElementById('resBody');
+    const tr = document.createElement('tr');
+    if (res && res.ok) {
+      const tag = res.direct ? 'DIRECT' : 'PROXY';
+      const msg = `${res.ip} | ${res.country} (${res.code}) | ${res.city || '-'} | ${res.ms}ms`;
+      if (statusEl) { statusEl.style.color = '#4ADE80'; statusEl.textContent = `[${tag} OK] ${msg}`; }
+      tr.innerHTML = `<td style="color:#4ADE80;font-weight:700">${tag}</td><td class="st-ok">IP OK</td><td style="color:#4ADE80">${msg}</td>`;
+    } else {
+      const errMsg = `${(res && res.error) || 'Connection failed'}${res && res.ms ? ' (' + res.ms + 'ms)' : ''}`;
+      if (statusEl) { statusEl.style.color = '#F87171'; statusEl.textContent = `[IP FAIL] ${errMsg}`; }
+      tr.innerHTML = `<td style="color:#F87171;font-weight:700">PROXY</td><td class="st-err">IP FAIL</td><td style="color:#F87171">${errMsg}</td>`;
+    }
+    if (body) body.prepend(tr);
+  }
+  document.getElementById('testIpBtn').onclick = runTestIp;
+  document.getElementById('modalTestIpBtn').onclick = runTestIp;
 
   document.getElementById('startBtn').onclick = () => {
     window.qbrainAPI.startAutomation({

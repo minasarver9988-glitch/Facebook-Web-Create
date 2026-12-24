@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("qbrainAPI", {
   saveNumbers: (txt) => ipcRenderer.send("save-numbers", txt),
   loadProxies: () => ipcRenderer.invoke("load-proxies"),
   saveProxies: (txt) => ipcRenderer.send("save-proxies", txt),
+  testProxyIp: (proxyStr) => ipcRenderer.invoke("test-proxy-ip", proxyStr),
   importTxtFile: () => ipcRenderer.invoke("import-txt-file"),
   checkUpdateNow: () => ipcRenderer.send("check-update-now"),
   publishUpdate: () => ipcRenderer.send("publish-update"),

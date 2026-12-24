@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import queue
 import re
+import shutil
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -90,6 +92,13 @@ def main() -> None:
     slot_hwnds: dict[int, int] = {}
     try:
         OTP_RECEIVED_FILE.touch(exist_ok=True)
+    except Exception:
+        pass
+    try:
+        tmp_root = Path(tempfile.gettempdir())
+        for old_dir in tmp_root.glob("fb_create_*"):
+            if old_dir.is_dir():
+                shutil.rmtree(old_dir, ignore_errors=True)
     except Exception:
         pass
     proxy_status = f"ON ({len(proxy_list)})" if use_proxy and proxy_list else ("ON (0 - EMPTY!)" if use_proxy else "OFF")
@@ -299,10 +308,13 @@ def main() -> None:
                 except Exception:
                     pass
                 if driver is not None:
+                    tmp_dir = getattr(driver, "_qbrain_temp_dir", None)
                     try:
                         driver.quit()
                     except Exception:
                         pass
+                    if tmp_dir:
+                        shutil.rmtree(tmp_dir, ignore_errors=True)
                 q.task_done()
 
     ws = [threading.Thread(target=worker, args=(i,), daemon=True) for i in range(threads)]

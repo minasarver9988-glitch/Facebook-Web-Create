@@ -54,9 +54,20 @@ function openContainer(threads) {
 }
 
 function createWindow() {
+  const { width: sw, height: sh } = screen.getPrimaryDisplay().workAreaSize;
+  const winW = Math.min(1180, Math.max(1020, sw - 40));
+  const winH = Math.min(740, Math.max(640, sh - 40));
+  const winX = Math.max(0, Math.floor((sw - winW) / 2));
+  const winY = Math.max(0, Math.floor((sh - winH) / 2));
   mainWin = new BrowserWindow({
-    width: 1180,
-    height: 740,
+    x: winX,
+    y: winY,
+    width: winW,
+    height: winH,
+    minWidth: Math.min(1020, sw),
+    minHeight: Math.min(640, sh),
+    center: true,
+    resizable: true,
     backgroundColor: "#020206",
     title: "QBrain Facebook Web Create — ULTRA FAST",
     webPreferences: {
@@ -168,6 +179,51 @@ ipcMain.on("save-proxies", (_ev, txt) => {
   try {
     fs.writeFileSync(path.join(__dirname, "..", "proxies.txt"), txt || "", "utf8");
   } catch {}
+});
+
+ipcMain.handle("test-proxy-ip", async (_ev, proxyStr) => {
+  return new Promise((resolve) => {
+    const rootDir = path.join(__dirname, "..");
+    const venvPy = path.join(rootDir, ".venv", "Scripts", "python.exe");
+    const pyExe = fs.existsSync(venvPy) ? venvPy : "python";
+    const pyCode = [
+      "import json, sys, time, urllib.parse, urllib.request",
+      "from fb_create_engine import _parse_proxy_parts",
+      "raw = (sys.argv[1] if len(sys.argv) > 1 else '').strip()",
+      "t0 = time.time()",
+      "try:",
+      "    if raw:",
+      "        host, port, user, pwd, scheme = _parse_proxy_parts(raw)",
+      "        auth = f'{urllib.parse.quote(user)}:{urllib.parse.quote(pwd)}@' if user and pwd else ''",
+      "        proxy_url = f'{scheme or \"http\"}://{auth}{host}:{port}'",
+      "        opener = urllib.request.build_opener(urllib.request.ProxyHandler({'http': proxy_url, 'https': proxy_url}))",
+      "    else:",
+      "        opener = urllib.request.build_opener()",
+      "    req = urllib.request.Request('http://ip-api.com/json/?fields=status,message,query,country,countryCode,city,isp', headers={'User-Agent': 'QBrain/1.0'})",
+      "    with opener.open(req, timeout=12) as resp:",
+      "        data = json.loads(resp.read().decode('utf-8', errors='ignore'))",
+      "    ms = int((time.time() - t0) * 1000)",
+      "    if data.get('status') == 'success':",
+      "        print(json.dumps({'ok': True, 'ip': data.get('query',''), 'country': data.get('country',''), 'code': data.get('countryCode',''), 'city': data.get('city',''), 'ms': ms, 'direct': not bool(raw)}))",
+      "    else:",
+      "        print(json.dumps({'ok': False, 'error': data.get('message', 'Lookup failed'), 'ms': ms}))",
+      "except Exception as exc:",
+      "    ms = int((time.time() - t0) * 1000)",
+      "    print(json.dumps({'ok': False, 'error': str(exc)[:140], 'ms': ms}))",
+    ].join("\n");
+    const proc = spawn(pyExe, ["-c", pyCode, String(proxyStr || "").trim()], { cwd: rootDir });
+    let out = "";
+    let err = "";
+    proc.stdout.on("data", (d) => { out += d.toString(); });
+    proc.stderr.on("data", (d) => { err += d.toString(); });
+    proc.on("close", () => {
+      try {
+        resolve(JSON.parse(out.trim()));
+      } catch {
+        resolve({ ok: false, error: (err || out || "Test IP failed").trim().slice(0, 140), ms: 0 });
+      }
+    });
+  });
 });
 
 ipcMain.handle("import-txt-file", async () => {

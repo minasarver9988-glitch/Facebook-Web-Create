@@ -1,6 +1,6 @@
 {
-  "version": "1.1.9",
-  "notes": "Live Proxies counter, number import/paste/dedupe/clear logs & green per-profile PROXY ON indicator",
+  "version": "1.2.2",
+  "notes": "Auto-clean fb_create_* temp folders (prevents disk full) & keep numbers on ERROR",
   "files": [
     "main.py",
     "fb_create_engine.py",
