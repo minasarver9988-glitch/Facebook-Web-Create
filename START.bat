@@ -5,10 +5,8 @@ if not exist "electron_ui\node_modules\electron\dist\electron.exe" (
     call "%~dp0INSTALL_CLIENT.bat"
     exit /b %errorlevel%
 )
-".venv\Scripts\python.exe" -c "import selenium" >nul 2>&1
-if errorlevel 1 (
+if not exist ".venv\Scripts\python.exe" (
     echo Repairing Python environment for this PC...
-    if exist ".venv" rmdir /s /q ".venv"
     call "%~dp0INSTALL_CLIENT.bat"
     exit /b %errorlevel%
 )

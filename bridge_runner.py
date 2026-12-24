@@ -30,6 +30,8 @@ from fb_create_engine import (
     parse_numbers,
     resolve_accept_language,
 )
+from instagram_engine import InstagramEngine
+from meta_ai_engine import MetaAIEngine
 
 
 def emit(obj: dict) -> None:
@@ -86,6 +88,8 @@ def main() -> None:
         q.put(n)
 
     engine = FBCreateBrowserEngine()
+    meta_engine = MetaAIEngine(engine)
+    ig_engine = InstagramEngine(engine)
     stop_ev = threading.Event()
     embed_lock = threading.Lock()
     file_lock = threading.Lock()
@@ -94,11 +98,21 @@ def main() -> None:
         OTP_RECEIVED_FILE.touch(exist_ok=True)
     except Exception:
         pass
+    def _bg_cleanup() -> None:
+        try:
+            tmp_root = Path(tempfile.gettempdir())
+            for old_dir in tmp_root.glob("fb_create_*"):
+                if old_dir.is_dir():
+                    shutil.rmtree(old_dir, ignore_errors=True)
+        except Exception:
+            pass
+    threading.Thread(target=_bg_cleanup, daemon=True).start()
+
     try:
-        tmp_root = Path(tempfile.gettempdir())
-        for old_dir in tmp_root.glob("fb_create_*"):
-            if old_dir.is_dir():
-                shutil.rmtree(old_dir, ignore_errors=True)
+        from selenium.webdriver.chrome.options import Options as _COpts
+        from selenium.webdriver.common.driver_finder import DriverFinder as _DF
+        from selenium.webdriver.chrome.service import Service as _CSvc
+        engine._chromedriver_path = _DF(_CSvc(), _COpts()).get_driver_path()
     except Exception:
         pass
     proxy_status = f"ON ({len(proxy_list)})" if use_proxy and proxy_list else ("ON (0 - EMPTY!)" if use_proxy else "OFF")
@@ -283,18 +297,44 @@ def main() -> None:
                     emit({"type": "log", "level": "WARN", "text": f"[D{idx+1}] Nexor OTP timeout for {digits} (45s)"})
                     return None
 
-                status, detail, _ok, pw_out, uid_out, ck_out = engine.run_fb_create(
-                    driver=driver,
-                    number=num,
-                    reg_url=reg_url,
-                    custom_password=custom_pw,
-                    resend_count=resend_count,
-                    resend_delay_sec=resend_delay,
-                    stop_event=stop_ev,
-                    otp_provider=_otp_cb if nexor_api_key else None,
-                    next_number_provider=_next_num,
-                    on_screen_update=lambda _d, _i, n, txt: emit({"type": "progress", "number": n, "detail": txt}) if "resend" in (txt or "").lower() else None,
-                )
+                if reg_url == "meta://auth.meta.ai":
+                    status, detail, _ok, pw_out, uid_out, ck_out = meta_engine.run_meta_ai(
+                        driver=driver,
+                        number=num,
+                        custom_password=custom_pw,
+                        resend_count=resend_count,
+                        resend_delay_sec=resend_delay,
+                        stop_event=stop_ev,
+                        otp_provider=_otp_cb if nexor_api_key else None,
+                        next_number_provider=_next_num,
+                        on_screen_update=lambda _d, _i, n, txt: emit({"type": "progress", "number": n, "detail": txt}) if "resend" in (txt or "").lower() else None,
+                        device_index=idx,
+                    )
+                elif reg_url == "ig://instagram.signup":
+                    status, detail, _ok, pw_out, uid_out, ck_out = ig_engine.run_instagram(
+                        driver=driver,
+                        number=num,
+                        custom_password=custom_pw,
+                        resend_count=resend_count,
+                        resend_delay_sec=resend_delay,
+                        stop_event=stop_ev,
+                        otp_provider=_otp_cb if nexor_api_key else None,
+                        on_screen_update=lambda _d, _i, n, txt: emit({"type": "progress", "number": n, "detail": txt}) if "resend" in (txt or "").lower() else None,
+                        device_index=idx,
+                    )
+                else:
+                    status, detail, _ok, pw_out, uid_out, ck_out = engine.run_fb_create(
+                        driver=driver,
+                        number=num,
+                        reg_url=reg_url,
+                        custom_password=custom_pw,
+                        resend_count=resend_count,
+                        resend_delay_sec=resend_delay,
+                        stop_event=stop_ev,
+                        otp_provider=_otp_cb if nexor_api_key else None,
+                        next_number_provider=_next_num,
+                        on_screen_update=lambda _d, _i, n, txt: emit({"type": "progress", "number": n, "detail": txt}) if "resend" in (txt or "").lower() else None,
+                    )
                 if uid_out and ck_out:
                     with file_lock:
                         with open(UID_PASS_COOKIE_FILE, "a", encoding="utf-8") as f:

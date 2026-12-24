@@ -1,17 +1,31 @@
 const { app, BrowserWindow, ipcMain, screen, dialog } = require("electron");
 const path = require("path");
 const fs = require("fs");
-const { spawn, exec } = require("child_process");
+const { spawn, exec, execSync } = require("child_process");
 
 let mainWin = null;
 let containerWin = null;
 let pyProc = null;
+let runToken = 0;
 
 function killTree() {
-  if (pyProc && pyProc.pid) {
-    try { exec(`taskkill /F /T /PID ${pyProc.pid}`); } catch {}
+  runToken++;
+  if (pyProc) {
+    const pid = pyProc.pid;
+    try { pyProc.stdout.removeAllListeners(); } catch {}
+    try { pyProc.stderr.removeAllListeners(); } catch {}
+    try { pyProc.removeAllListeners(); } catch {}
     pyProc = null;
+    if (pid) {
+      try { execSync(`taskkill /F /T /PID ${pid}`, { windowsHide: true, stdio: "ignore" }); } catch {}
+    }
   }
+  try {
+    exec(
+      'powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq \'chrome.exe\' -or $_.Name -eq \'chromedriver.exe\') -and $_.CommandLine -like \'*fb_create_*\' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"',
+      { windowsHide: true }
+    );
+  } catch {}
 }
 
 function closeContainer() {
@@ -256,12 +270,14 @@ ipcMain.on("start-automation", (_ev, cfg) => {
   const pyExe = fs.existsSync(venvPy) ? venvPy : "python";
   const runner = path.join(rootDir, "bridge_runner.py");
 
-  pyProc = spawn(pyExe, [runner], { cwd: rootDir });
+  const myToken = ++runToken;
+  pyProc = spawn(pyExe, [runner], { cwd: rootDir, windowsHide: true });
   pyProc.stdin.write(JSON.stringify(cfg) + "\n");
   pyProc.stdin.end();
 
   let buf = "";
   pyProc.stdout.on("data", (chunk) => {
+    if (myToken !== runToken) return;
     buf += chunk.toString();
     const lines = buf.split("\n");
     buf = lines.pop();
@@ -282,11 +298,13 @@ ipcMain.on("start-automation", (_ev, cfg) => {
     }
   });
   pyProc.stderr.on("data", (chunk) => {
+    if (myToken !== runToken) return;
     if (mainWin && !mainWin.isDestroyed()) {
       mainWin.webContents.send("engine-event", { type: "log", level: "ERR", text: chunk.toString().trim() });
     }
   });
   pyProc.on("close", () => {
+    if (myToken !== runToken) return;
     pyProc = null;
     closeContainer();
     if (mainWin && !mainWin.isDestroyed()) {

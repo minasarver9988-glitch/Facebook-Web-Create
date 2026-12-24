@@ -245,6 +245,10 @@ GENDER_FEMALE_MARKERS: tuple[str, ...] = ("female", "donna", "mujer", "femme", "
 GENDER_MALE_MARKERS: tuple[str, ...] = ("male", "uomo", "hombre", "homme", "männlich", "masculino", "erkek", "laki-laki", "ذكر", "পুরুষ", "पुरुष")
 
 REG_ENDPOINTS: dict[str, str] = {
+    "Mobile Web (m.facebook.com/reg)": "https://m.facebook.com/reg/",
+    "Desktop Web (www.facebook.com/reg)": "https://www.facebook.com/reg/",
+    "META.AI (auth.meta.com)": "meta://auth.meta.ai",
+    "Instagram (instagram.com/accounts/signup/phone)": "ig://instagram.signup",
     "Reg Auto OTP: m.facebook": "https://m.facebook.com/reg/",
     "Reg Auto OTP: Official Facebook": "https://www.facebook.com/reg/",
 }
