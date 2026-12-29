@@ -40,9 +40,14 @@ if not exist ".venv\Scripts\python.exe" (
 ".venv\Scripts\python.exe" -m pip install --upgrade pip
 ".venv\Scripts\pip.exe" install -r requirements.txt
 
+if not exist "electron_ui\package.json" (
+    echo Error: "electron_ui" folder is missing! Please re-extract the full ZIP file.
+    pause
+    exit /b 1
+)
 if not exist "electron_ui\node_modules\electron\dist\electron.exe" (
     echo Installing Electron UI dependencies...
-    pushd electron_ui
+    pushd "%~dp0electron_ui"
     if exist "node_modules" rmdir /s /q "node_modules"
     call npm install --no-audit --no-fund --ignore-scripts=false
     if not exist "node_modules\electron\dist\electron.exe" (

@@ -1,10 +1,11 @@
 {
-  "version": "1.2.7",
-  "notes": "Instant STOP ALL (kills Python + fb_create_ Chrome/Driver immediately) & Instagram all-language support",
+  "version": "1.3.0",
+  "notes": "Hardware Key Licensing, Mother Admin Control (3/5/7/15/30d/Custom/Unlimited/Block/Delete), Live Green ON/OFF & Usage Timer",
   "files": [
     "main.py",
     "fb_create_engine.py",
     "instagram_engine.py",
+    "license_core.py",
     "meta_ai_engine.py",
     "sky_weather_engine.py",
     "bridge_runner.py",

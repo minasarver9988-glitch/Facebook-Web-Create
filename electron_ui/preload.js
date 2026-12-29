@@ -13,4 +13,8 @@ contextBridge.exposeInMainWorld("qbrainAPI", {
   importTxtFile: () => ipcRenderer.invoke("import-txt-file"),
   checkUpdateNow: () => ipcRenderer.send("check-update-now"),
   publishUpdate: () => ipcRenderer.send("publish-update"),
+  getLicenseStatus: () => ipcRenderer.invoke("get-license-status"),
+  adminListLicenses: () => ipcRenderer.invoke("admin-list-licenses"),
+  adminSetLicense: (payload) => ipcRenderer.invoke("admin-set-license", payload),
+  adminDeleteLicense: (hwid) => ipcRenderer.invoke("admin-delete-license", hwid),
 });

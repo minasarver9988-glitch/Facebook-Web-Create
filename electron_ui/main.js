@@ -7,6 +7,63 @@ let mainWin = null;
 let containerWin = null;
 let pyProc = null;
 let runToken = 0;
+let cachedHwid = "";
+let sessionStartTs = null;
+let licenseOk = false;
+
+function getPyExe(rootDir) {
+  const venvPy = path.join(rootDir, ".venv", "Scripts", "python.exe");
+  return fs.existsSync(venvPy) ? venvPy : "python";
+}
+
+function runLicenseHelper(pyCode, args = []) {
+  return new Promise((resolve) => {
+    const rootDir = path.join(__dirname, "..");
+    const proc = spawn(getPyExe(rootDir), ["-c", pyCode, ...args], { cwd: rootDir, windowsHide: true });
+    let out = "";
+    proc.stdout.on("data", (d) => { out += d.toString(); });
+    proc.on("close", () => {
+      try {
+        resolve(JSON.parse(out.trim()));
+      } catch {
+        resolve({ ok: false, msg: "License helper error" });
+      }
+    });
+  });
+}
+
+async function fetchLicenseStatus() {
+  const code = [
+    "import json, license_core as lc",
+    "hwid = lc.get_device_hwid()",
+    "ok, msg, data = lc.check_online_device_license(hwid)",
+    "print(json.dumps({'ok': ok, 'msg': msg, 'hwid': hwid, 'isMother': lc.is_mother_pc(), 'data': data}))",
+  ].join("\n");
+  const res = await runLicenseHelper(code);
+  if (res && res.hwid) cachedHwid = res.hwid;
+  licenseOk = Boolean(res && res.ok);
+  return res;
+}
+
+function sendPresence(online, running) {
+  if (!cachedHwid) return;
+  const rootDir = path.join(__dirname, "..");
+  const code = [
+    "import sys, license_core as lc",
+    "hwid = sys.argv[1]",
+    "online = sys.argv[2] == '1'",
+    "running = sys.argv[3] == '1'",
+    "st = float(sys.argv[4]) if sys.argv[4] != '0' else None",
+    "lc.update_client_presence(hwid, online=online, running=running, session_start=st)",
+  ].join("\n");
+  try {
+    spawn(
+      getPyExe(rootDir),
+      ["-c", code, cachedHwid, online ? "1" : "0", running ? "1" : "0", sessionStartTs ? String(sessionStartTs) : "0"],
+      { cwd: rootDir, windowsHide: true }
+    );
+  } catch {}
+}
 
 function killTree() {
   runToken++;
@@ -139,6 +196,9 @@ function checkAutoUpdate(applyNow = false) {
 
 app.whenReady().then(() => {
   createWindow();
+  setInterval(() => {
+    if (cachedHwid) sendPresence(true, Boolean(pyProc));
+  }, 15000);
   setTimeout(() => {
     const flag = path.join(__dirname, "..", ".just_updated.json");
     if (fs.existsSync(flag)) {
@@ -154,6 +214,7 @@ app.whenReady().then(() => {
   }, 1500);
 });
 app.on("window-all-closed", () => {
+  sendPresence(false, false);
   killTree();
   closeContainer();
   app.quit();
@@ -254,8 +315,17 @@ ipcMain.handle("import-txt-file", async () => {
   return null;
 });
 
-ipcMain.on("start-automation", (_ev, cfg) => {
+ipcMain.on("start-automation", async (_ev, cfg) => {
+  const lic = await fetchLicenseStatus();
+  if (!lic || !lic.ok) {
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send("engine-event", { type: "license-locked", ...lic });
+    }
+    return;
+  }
   killTree();
+  sessionStartTs = Date.now() / 1000;
+  sendPresence(true, true);
   if (!cfg.headless) {
     openContainer(Math.max(1, Math.min(30, parseInt(cfg.threads || 3, 10))));
     if (containerWin && !containerWin.isDestroyed()) {
@@ -266,12 +336,16 @@ ipcMain.on("start-automation", (_ev, cfg) => {
     cfg.main_hwnd = mainWin.getNativeWindowHandle().readUInt32LE(0);
   }
   const rootDir = path.join(__dirname, "..");
-  const venvPy = path.join(rootDir, ".venv", "Scripts", "python.exe");
-  const pyExe = fs.existsSync(venvPy) ? venvPy : "python";
-  const runner = path.join(rootDir, "bridge_runner.py");
+  const exeRunner = path.join(rootDir, "bridge_runner.exe");
+  const pyRunner = path.join(rootDir, "bridge_runner.py");
+  const pycRunner = path.join(rootDir, "bridge_runner.pyc");
+  const useExe = fs.existsSync(exeRunner);
+  const runnerFile = fs.existsSync(pyRunner) ? pyRunner : pycRunner;
 
   const myToken = ++runToken;
-  pyProc = spawn(pyExe, [runner], { cwd: rootDir, windowsHide: true });
+  pyProc = useExe
+    ? spawn(exeRunner, [], { cwd: rootDir, windowsHide: true })
+    : spawn(getPyExe(rootDir), [runnerFile], { cwd: rootDir, windowsHide: true });
   pyProc.stdin.write(JSON.stringify(cfg) + "\n");
   pyProc.stdin.end();
 
@@ -306,6 +380,8 @@ ipcMain.on("start-automation", (_ev, cfg) => {
   pyProc.on("close", () => {
     if (myToken !== runToken) return;
     pyProc = null;
+    sessionStartTs = null;
+    sendPresence(true, false);
     closeContainer();
     if (mainWin && !mainWin.isDestroyed()) {
       mainWin.webContents.send("engine-event", { type: "done" });
@@ -315,7 +391,52 @@ ipcMain.on("start-automation", (_ev, cfg) => {
 
 ipcMain.on("stop-automation", () => {
   killTree();
+  sessionStartTs = null;
+  sendPresence(true, false);
   closeContainer();
+});
+
+ipcMain.handle("get-license-status", async () => {
+  const res = await fetchLicenseStatus();
+  if (res && res.ok) sendPresence(true, Boolean(pyProc));
+  return res;
+});
+
+ipcMain.handle("admin-list-licenses", async () => {
+  const code = [
+    "import json, license_core as lc",
+    "if not lc.is_mother_pc():",
+    "    print(json.dumps({'ok': False, 'items': {}}))",
+    "else:",
+    "    print(json.dumps({'ok': True, 'items': lc.list_all_licenses()}))",
+  ].join("\n");
+  return runLicenseHelper(code);
+});
+
+ipcMain.handle("admin-set-license", async (_ev, payload) => {
+  const code = [
+    "import json, sys, license_core as lc",
+    "if not lc.is_mother_pc():",
+    "    print(json.dumps({'ok': False, 'msg': 'Unauthorized'}))",
+    "else:",
+    "    p = json.loads(sys.argv[1])",
+    "    days = None if p.get('days') in (None, '', 'unlimited') else float(p['days'])",
+    "    ok, msg = lc.set_device_license(p.get('hwid',''), p.get('clientName','Client'), days, active=bool(p.get('active', True)))",
+    "    print(json.dumps({'ok': ok, 'msg': msg}))",
+  ].join("\n");
+  return runLicenseHelper(code, [JSON.stringify(payload || {})]);
+});
+
+ipcMain.handle("admin-delete-license", async (_ev, hwid) => {
+  const code = [
+    "import json, sys, license_core as lc",
+    "if not lc.is_mother_pc():",
+    "    print(json.dumps({'ok': False, 'msg': 'Unauthorized'}))",
+    "else:",
+    "    ok, msg = lc.delete_device_license(sys.argv[1])",
+    "    print(json.dumps({'ok': ok, 'msg': msg}))",
+  ].join("\n");
+  return runLicenseHelper(code, [String(hwid || "")]);
 });
 
 ipcMain.on("check-update-now", () => {

@@ -243,6 +243,7 @@
     <option>Русский (ru-RU)</option>
   </select>
   <div class="spacer"></div>
+  <button class="btn-3d" id="licAdminBtn" style="display:none;padding:5px 10px;font-size:11px;background:#7C3AED;border-color:#C4B5FD;">Licenses</button>
   <button class="btn-3d" id="updBtn" style="padding:5px 10px;font-size:11px;background:#0F766E;">Update Now</button>
   <button class="btn-3d" id="pubBtn" style="padding:5px 10px;font-size:11px;background:#0F766E;">PUBLISH UPDATE</button>
   <button class="btn-3d" id="startBtn">PRO START</button>
@@ -332,6 +333,55 @@
       </div>
       <div id="proxyTestStatus" style="font-size:11px;font-family:Consolas,monospace;color:#94A3B8;min-height:14px;"></div>
       <textarea id="proxiesBox" style="width:100%;height:200px;font-family:Consolas,monospace;font-size:11px;background:#05080F;resize:vertical;" placeholder="Generated or pasted proxies (1 per line)..."></textarea>
+    </div>
+  </div>
+
+  <div id="licenseModal" style="display:none;position:fixed;inset:0;z-index:200;background:rgba(2,2,6,0.92);align-items:center;justify-content:center;">
+    <div class="glass" style="width:460px;max-width:94vw;padding:22px;background:#080A12;border-color:#4FD1C5;display:flex;flex-direction:column;gap:12px;text-align:center;">
+      <b style="color:#4FD1C5;font-size:16px;">QBrain Hardware Key Activation</b>
+      <div style="font-size:12px;color:#CBD5E1;">Send this Hardware Key to Admin to activate your PC:</div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <input type="text" id="myHwidInput" readonly style="flex:1;text-align:center;font-family:Consolas,monospace;font-size:15px;font-weight:700;color:#4ADE80;background:#05080F;" value="Loading..." />
+        <button class="btn-3d" id="copyHwidBtn">Copy</button>
+      </div>
+      <div id="licStatusTxt" style="font-size:12px;color:#FACC15;">Checking license...</div>
+      <button class="btn-3d" id="recheckLicBtn">Check Activation</button>
+    </div>
+  </div>
+
+  <div id="adminModal" style="display:none;position:fixed;inset:0;z-index:190;background:rgba(2,2,6,0.85);align-items:center;justify-content:center;">
+    <div class="glass" style="width:820px;max-width:95vw;max-height:88vh;padding:16px;background:#080A12;border-color:#C4B5FD;display:flex;flex-direction:column;gap:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <b style="color:#C4B5FD;font-size:15px;">Mother Admin — Client Hardware Key &amp; Live Monitor</b>
+        <div style="display:flex;gap:6px;">
+          <button class="btn-3d" id="refreshLicBtn" style="padding:3px 10px;font-size:11px;">Refresh</button>
+          <button class="btn-3d btn-stop" id="closeAdminBtn" style="padding:3px 10px;font-size:11px;">Close</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+        <input type="text" id="admHwid" placeholder="Hardware Key (XXXX-XXXX-XXXX-XXXX)" style="width:210px;font-family:Consolas,monospace;background:#05080F;" />
+        <input type="text" id="admName" placeholder="Client Name" style="width:130px;background:#05080F;" />
+        <select id="admDays" style="background:#05080F;">
+          <option value="3">3 Days</option>
+          <option value="5">5 Days</option>
+          <option value="7">7 Days</option>
+          <option value="15">15 Days</option>
+          <option value="30" selected>30 Days</option>
+          <option value="custom">Custom Days</option>
+          <option value="unlimited">Unlimited</option>
+        </select>
+        <input type="number" id="admCustomDays" placeholder="Days" min="1" style="display:none;width:70px;background:#05080F;" />
+        <button class="btn-3d" id="admActivateBtn" style="padding:5px 10px;font-size:11px;">Activate</button>
+        <button class="btn-3d" id="admBlockBtn" style="padding:5px 10px;font-size:11px;background:#B45309;border-color:#FCD34D;">Block</button>
+        <button class="btn-3d btn-stop" id="admDeleteBtn" style="padding:5px 10px;font-size:11px;">Delete</button>
+      </div>
+      <div id="admMsg" style="font-size:11px;color:#4FD1C5;min-height:14px;"></div>
+      <div class="table-wrap" style="max-height:360px;">
+        <table>
+          <thead><tr><th>Live</th><th>Hardware Key</th><th>Client</th><th>Expiry</th><th>Usage Time</th><th>Actions</th></tr></thead>
+          <tbody id="admLicBody"></tbody>
+        </table>
+      </div>
     </div>
   </div>
 <script>
@@ -530,6 +580,113 @@
   bindToggle('autoOtpBtn');
   bindToggle('proxyToggleBtn');
   window.qbrainAPI.hasGit().then(ok => { if (!ok) document.getElementById('pubBtn').style.display = 'none'; });
+
+  // Hardware Key License Lock & Mother Admin Panel
+  const licenseModal = document.getElementById('licenseModal');
+  const myHwidInput = document.getElementById('myHwidInput');
+  const licStatusTxt = document.getElementById('licStatusTxt');
+  const adminModal = document.getElementById('adminModal');
+  const admDays = document.getElementById('admDays');
+  const admCustomDays = document.getElementById('admCustomDays');
+
+  async function refreshMyLicense() {
+    const res = await window.qbrainAPI.getLicenseStatus();
+    if (res && res.hwid) myHwidInput.value = res.hwid;
+    if (res && res.isMother) document.getElementById('licAdminBtn').style.display = 'inline-block';
+    if (res && res.ok) {
+      licenseModal.style.display = 'none';
+    } else {
+      licenseModal.style.display = 'flex';
+      licStatusTxt.style.color = '#F87171';
+      licStatusTxt.textContent = (res && res.msg) || 'Not activated. Send Hardware Key to Admin.';
+    }
+  }
+  refreshMyLicense();
+  setInterval(() => { if (licenseModal.style.display === 'flex') refreshMyLicense(); }, 5000);
+  document.getElementById('copyHwidBtn').onclick = () => {
+    navigator.clipboard.writeText(myHwidInput.value || '');
+    licStatusTxt.style.color = '#4ADE80';
+    licStatusTxt.textContent = 'Hardware Key copied! Send to Admin.';
+  };
+  document.getElementById('recheckLicBtn').onclick = refreshMyLicense;
+
+  function fmtDur(sec) {
+    sec = Math.max(0, parseInt(sec || 0, 10));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return h > 0 ? `${h}h ${m}m` : `${m}m ${s}s`;
+  }
+  async function loadAdminLicenses() {
+    const res = await window.qbrainAPI.adminListLicenses();
+    const body = document.getElementById('admLicBody');
+    if (!res || !res.ok) return;
+    const now = Date.now() / 1000;
+    const rows = Object.entries(res.items || {});
+    body.innerHTML = rows.map(([k, v]) => {
+      const isOnline = v.online && v.last_seen && (now - v.last_seen < 60);
+      const dot = isOnline
+        ? `<span style="color:#4ADE80;font-weight:700;">● ON${v.running ? ' (RUN)' : ''}</span>`
+        : `<span style="color:#64748B;">● OFF</span>`;
+      const exp = !v.active ? '<span style="color:#F87171;">BLOCKED</span>'
+        : (!v.e || v.e === 0 ? '<span style="color:#4ADE80;">Unlimited</span>' : new Date(v.e * 1000).toLocaleDateString());
+      const useStr = v.running ? fmtDur(v.run_sec) : (v.last_seen ? `Last: ${new Date(v.last_seen * 1000).toLocaleTimeString()}` : '-');
+      return `<tr>
+        <td>${dot}</td>
+        <td style="font-family:Consolas,monospace;color:#F8FAFC;">${k}</td>
+        <td>${v.client_name || v.n || 'Client'}</td>
+        <td>${exp}</td>
+        <td style="font-family:Consolas,monospace;color:#4FD1C5;">${useStr}</td>
+        <td>
+          <button class="btn-3d" style="padding:2px 6px;font-size:10px;" onclick="admQuick('${k}','${(v.client_name||v.n||'Client').replace(/'/g,'')}',true)">Act</button>
+          <button class="btn-3d" style="padding:2px 6px;font-size:10px;background:#B45309;" onclick="admQuick('${k}','${(v.client_name||v.n||'Client').replace(/'/g,'')}',false)">Blk</button>
+          <button class="btn-3d btn-stop" style="padding:2px 6px;font-size:10px;" onclick="admDel('${k}')">Del</button>
+        </td>
+      </tr>`;
+    }).join('');
+  }
+  function getSelectedDays() {
+    if (admDays.value === 'unlimited') return 'unlimited';
+    if (admDays.value === 'custom') return Math.max(1, parseFloat(admCustomDays.value || '1'));
+    return parseFloat(admDays.value);
+  }
+  window.admQuick = async (hwid, name, active) => {
+    const r = await window.qbrainAPI.adminSetLicense({ hwid, clientName: name, days: getSelectedDays(), active });
+    document.getElementById('admMsg').textContent = r.msg || '';
+    loadAdminLicenses();
+  };
+  window.admDel = async (hwid) => {
+    const r = await window.qbrainAPI.adminDeleteLicense(hwid);
+    document.getElementById('admMsg').textContent = r.msg || '';
+    loadAdminLicenses();
+  };
+  admDays.onchange = () => { admCustomDays.style.display = admDays.value === 'custom' ? 'inline-block' : 'none'; };
+  document.getElementById('licAdminBtn').onclick = () => { adminModal.style.display = 'flex'; loadAdminLicenses(); };
+  document.getElementById('closeAdminBtn').onclick = () => { adminModal.style.display = 'none'; };
+  document.getElementById('refreshLicBtn').onclick = loadAdminLicenses;
+  document.getElementById('admActivateBtn').onclick = async () => {
+    const r = await window.qbrainAPI.adminSetLicense({
+      hwid: document.getElementById('admHwid').value.trim(),
+      clientName: document.getElementById('admName').value.trim() || 'Client',
+      days: getSelectedDays(),
+      active: true,
+    });
+    document.getElementById('admMsg').textContent = r.msg || '';
+    loadAdminLicenses();
+  };
+  document.getElementById('admBlockBtn').onclick = async () => {
+    const r = await window.qbrainAPI.adminSetLicense({
+      hwid: document.getElementById('admHwid').value.trim(),
+      clientName: document.getElementById('admName').value.trim() || 'Client',
+      days: getSelectedDays(),
+      active: false,
+    });
+    document.getElementById('admMsg').textContent = r.msg || '';
+    loadAdminLicenses();
+  };
+  document.getElementById('admDeleteBtn').onclick = async () => {
+    const r = await window.qbrainAPI.adminDeleteLicense(document.getElementById('admHwid').value.trim());
+    document.getElementById('admMsg').textContent = r.msg || '';
+    loadAdminLicenses();
+  };
 
   // Proxy Manager & 249-Country Generator
   const proxyModal = document.getElementById('proxyModal');
